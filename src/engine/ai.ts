@@ -216,8 +216,11 @@ export function chooseAiTurnAction(
   const player = state.players[seat]!;
   const legal = getLegalTurnActions(state, seat);
 
-  // 已报听且刚摸牌有可杠牌时：全部经过了报听后杠子集校验，直接杠收益高
+  // 已报听且刚摸牌时：先看能否自摸，其次检查允许的补杠/暗杠，否则过牌打出
   if (player.isTing) {
+    if (legal.canSelfDrawHu) {
+      return { type: 'self_draw_hu' };
+    }
     if (legal.canAddedKongKinds.length > 0) {
       return { type: 'added_kong', kind: legal.canAddedKongKinds[0]! };
     }

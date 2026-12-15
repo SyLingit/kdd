@@ -144,6 +144,7 @@ export type TurnAction =
   | { type: 'discard'; tileId: TileId; declareTing?: boolean }
   | { type: 'concealed_kong'; kind: TileKind }
   | { type: 'added_kong'; kind: TileKind }
+  | { type: 'self_draw_hu' }
   | { type: 'ting_auto_pass' };
 
 export type ClaimDecision =
@@ -174,7 +175,9 @@ export interface LegalTurnActions {
   tingDiscardOptions: TingDiscardOption[];
   canConcealedKongKinds: TileKind[];
   canAddedKongKinds: TileKind[];
-  /** 已报听玩家刚摸牌后是否需要选择杠或过 */
+  /** 已报听玩家刚摸到可自摸胡的牌 */
+  canSelfDrawHu: boolean;
+  /** 已报听玩家刚摸牌后是否需要选择胡/杠或过 */
   mustChooseTingAutoPass: boolean;
 }
 

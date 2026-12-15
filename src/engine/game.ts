@@ -198,6 +198,7 @@ export function getLegalTurnActions(
     tingDiscardOptions: [],
     canConcealedKongKinds: [],
     canAddedKongKinds: [],
+    canSelfDrawHu: false,
     mustChooseTingAutoPass: false,
   };
   if (state.phase !== 'awaiting_turn_action' || state.currentTurnSeat !== seat) {
@@ -246,11 +247,16 @@ export function getLegalTurnActions(
       }
     }
 
+    const canSelfDrawHu =
+      canWinBySelfDraw(drawnKind) &&
+      evaluateWin(counts, player.melds, drawnKind, true) !== null;
+
     return {
       canDiscardTileIds: [drawnId],
       tingDiscardOptions: [],
       canConcealedKongKinds,
       canAddedKongKinds,
+      canSelfDrawHu,
       mustChooseTingAutoPass: true,
     };
   }
@@ -278,6 +284,7 @@ export function getLegalTurnActions(
     tingDiscardOptions,
     canConcealedKongKinds,
     canAddedKongKinds,
+    canSelfDrawHu: false,
     mustChooseTingAutoPass: false,
   };
 }
@@ -292,6 +299,24 @@ export function applyTurnAction(
   }
 
   const player = state.players[seat]!;
+
+  if (action.type === 'self_draw_hu') {
+    if (!player.isTing || player.drawnTileId === null) {
+      throw new Error('仅已报听且刚摸牌时可执行 self_draw_hu');
+    }
+    const legal = getLegalTurnActions(state, seat);
+    if (!legal.canSelfDrawHu) {
+      throw new Error('当前摸到的牌不满足自摸胡牌条件');
+    }
+    finishRoundByHu(state, {
+      winnerSeat: seat,
+      winTile: tileKindOf(player.drawnTileId),
+      isSelfDraw: true,
+      discardSeat: null,
+      isRobKong: false,
+    });
+    return;
+  }
 
   if (action.type === 'ting_auto_pass') {
     if (!player.isTing || player.drawnTileId === null) {
@@ -912,7 +937,7 @@ function giveDrawnTileAndCheckAutoHu(
   state.currentTurnSeat = seat;
   state.phase = 'awaiting_turn_action';
 
-  if (player.isTing) {
+  if (player.isTing && !player.isHuman) {
     const kind = tileKindOf(tileId);
     if (canWinBySelfDraw(kind)) {
       const counts = countTiles(player.hand);
@@ -932,7 +957,7 @@ function giveDrawnTileAndCheckAutoHu(
 }
 
 /**
- * 在已报听且无可杠选项时，自动打出刚摸到的牌（使用循环防止深递归）
+ * 在已报听且无可自摸胡/杠选项时，自动打出刚摸到的牌（使用循环防止深递归）
  */
 function runAutoAdvanceLoop(state: GameState): void {
   if (!state.config.autoStepTing) return;
@@ -943,10 +968,11 @@ function runAutoAdvanceLoop(state: GameState): void {
 
     const legal = getLegalTurnActions(state, seat);
     if (
+      legal.canSelfDrawHu ||
       legal.canConcealedKongKinds.length > 0 ||
       legal.canAddedKongKinds.length > 0
     ) {
-      // 报听后遇到可杠牌，暂停等待人类或 AI 选择杠/过
+      // 报听后遇到可自摸胡或可杠牌，暂停等待人类或 AI 选择胡/杠/过
       break;
     }
 

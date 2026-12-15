@@ -251,6 +251,7 @@ export function TableScreen({ controller }: TableScreenProps) {
                 setSelectedTileId(null);
               }}
               onConfirmTing={confirmTingSelection}
+              onSelfDrawHu={() => executeHumanTurnAction({ type: 'self_draw_hu' })}
               onConcealedKong={(kind) =>
                 executeHumanTurnAction({ type: 'concealed_kong', kind })
               }

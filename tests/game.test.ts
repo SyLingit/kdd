@@ -374,7 +374,8 @@ describe('对局状态机核心规则验证', () => {
       wallTailToHead: [W(5), S(9)],
     });
     state.config.autoStepTing = false;
-    // 座位 1 已报听，听 9条
+    // 座位 1 为 AI 对手，已报听，听 9条
+    state.players[1]!.isHuman = false;
     state.players[1]!.isTing = true;
     state.players[1]!.tingAnalysis = {
       structuralWaits: [S(9)],
@@ -628,5 +629,72 @@ describe('对局状态机核心规则验证', () => {
     submitClaimDecision(state, 2, { type: 'hu' });
     expect(state.phase).toBe('round_over');
     expect(state.roundResult?.winnerSeat).toBe(2);
+  });
+
+  it('人类玩家报听后摸到自摸牌可选择「过」继续摸打，后续再摸可自摸牌可手动点「自摸」胡牌', () => {
+    const state = setupCustomRound({
+      dealerSeat: 3,
+      hands: [
+        // 人类座位0 已听 4条(自摸4点) 和 7条(7点)：[W1..3, P1..3, EAST*3, ZHONG*2, S5, S6] 缺 S4/S7
+        [W(1), W(2), W(3), P(1), P(2), P(3), EAST, EAST, EAST, ZHONG, ZHONG, S(5), S(6)],
+        [W(4), W(5), W(6), P(4), P(5), P(6), S(1), S(2), S(3), SOUTH, SOUTH, SOUTH, WEST],
+        [W(7), W(8), W(9), P(7), P(8), P(9), S(4), S(5), S(6), NORTH, NORTH, NORTH, ZHONG],
+        [W(1), W(2), W(3), P(1), P(2), P(3), S(7), S(8), S(9), BAI, BAI, BAI, NORTH, W(9)],
+      ],
+      wallTailToHead: [S(4), W(8), P(8), S(8), S(7)],
+    });
+    state.players[0]!.isHuman = true;
+    state.players[0]!.isTing = true;
+    state.players[0]!.tingAnalysis = {
+      structuralWaits: [S(4), S(7)],
+      selfDrawWaits: [S(4), S(7)],
+      discardWaits: [S(7)],
+      canDeclareTing: true,
+    };
+    state.config.autoStepTing = false;
+
+    // 座位3打出 W(9)，轮到人类座位0摸牌：摸到 S(4)（4点可自摸）
+    const w9Id = state.players[3]!.hand.find((id) => tileKindOf(id) === W(9))!;
+    applyTurnAction(state, 3, { type: 'discard', tileId: w9Id });
+
+    // 关键断言：人类摸到 S(4) 不会直接自摸结束，而是停在 awaiting_turn_action 等待选择「自摸」或「过」
+    expect(state.phase).toBe('awaiting_turn_action');
+    expect(state.currentTurnSeat).toBe(0);
+    expect(tileKindOf(state.players[0]!.drawnTileId!)).toBe(S(4));
+    const legal1 = getLegalTurnActions(state, 0);
+    expect(legal1.canSelfDrawHu).toBe(true);
+    expect(legal1.mustChooseTingAutoPass).toBe(true);
+
+    // 人类选择「过」(ting_auto_pass)，不胡 4条，打出 4条 继续
+    applyTurnAction(state, 0, { type: 'ting_auto_pass' });
+    expect(state.phase).toBe('awaiting_turn_action');
+    expect(state.lastDiscard?.seat).toBe(0);
+    expect(state.lastDiscard?.kind).toBe(S(4));
+    expect(state.players[0]!.isTing).toBe(true);
+
+    // AI 三家各出1张无人响应，轮回人类摸到 S(7)
+    for (const s of [1, 2, 3] as const) {
+      const dropId = state.players[s]!.drawnTileId!;
+      applyTurnAction(state, s, { type: 'discard', tileId: dropId });
+      while (state.phase === 'awaiting_claim' && state.pendingClaim) {
+        for (const es of state.pendingClaim.eligibleSeats) {
+          if (!state.pendingClaim.decisions[es]) {
+            submitClaimDecision(state, es, { type: 'pass' });
+          }
+        }
+      }
+    }
+
+    expect(state.phase).toBe('awaiting_turn_action');
+    expect(state.currentTurnSeat).toBe(0);
+    expect(tileKindOf(state.players[0]!.drawnTileId!)).toBe(S(7));
+    expect(getLegalTurnActions(state, 0).canSelfDrawHu).toBe(true);
+
+    // 人类点击「自摸」胡牌！
+    applyTurnAction(state, 0, { type: 'self_draw_hu' });
+    expect(state.phase).toBe('round_over');
+    expect(state.roundResult?.winnerSeat).toBe(0);
+    expect(state.roundResult?.isSelfDraw).toBe(true);
+    expect(state.roundResult?.winTile).toBe(S(7));
   });
 });

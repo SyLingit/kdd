@@ -509,11 +509,12 @@ export function useMahjongController() {
       const turnSeat = gameState.currentTurnSeat;
       const turnPlayer = gameState.players[turnSeat]!;
 
-      // 人类玩家已报听时：若无可杠牌则按自然节奏自动打出摸到的牌
+      // 人类玩家已报听时：若无可自摸胡且无可杠牌则按自然节奏自动打出摸到的牌
       if (turnPlayer.isHuman) {
         if (!turnPlayer.isTing) return;
         const legal = getLegalTurnActions(gameState, 0);
         if (
+          legal.canSelfDrawHu ||
           legal.canConcealedKongKinds.length > 0 ||
           legal.canAddedKongKinds.length > 0
         ) {
@@ -671,6 +672,8 @@ export function useMahjongController() {
           showToast(`你 暗杠 ${getTileName(action.kind)}`);
         } else if (action.type === 'added_kong') {
           showToast(`你 补杠 ${getTileName(action.kind)}`);
+        } else if (action.type === 'self_draw_hu') {
+          showToast('自摸胡牌！');
         }
         applyTurnAction(next, 0, action);
         return next;

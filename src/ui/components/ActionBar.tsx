@@ -1,4 +1,4 @@
-import { getTileName } from '../../engine/tiles.ts';
+import { getTileName, tileKindOf } from '../../engine/tiles.ts';
 import type {
   ClaimDecision,
   GameState,
@@ -17,6 +17,7 @@ interface ActionBarProps {
   onEnterTingMode: () => void;
   onCancelTingMode: () => void;
   onConfirmTing: () => void;
+  onSelfDrawHu: () => void;
   onConcealedKong: (kind: TileKind) => void;
   onAddedKong: (kind: TileKind) => void;
   onTingAutoPass: () => void;
@@ -32,6 +33,7 @@ export function ActionBar({
   onEnterTingMode,
   onCancelTingMode,
   onConfirmTing,
+  onSelfDrawHu,
   onConcealedKong,
   onAddedKong,
   onTingAutoPass,
@@ -122,23 +124,43 @@ export function ActionBar({
     );
   }
 
-  // 3. 自己出牌阶段（未报听：可报听 / 暗杠 / 补杠；已报听刚摸牌可杠）
+  // 3. 自己出牌阶段（未报听：可报听 / 暗杠 / 补杠；已报听刚摸牌可自摸/杠/过）
   if (!humanLegalActions) return null;
 
   const hasTing = !human.isTing && humanLegalActions.tingDiscardOptions.length > 0;
+  const hasSelfDrawHu = human.isTing && humanLegalActions.canSelfDrawHu;
   const hasConcealedKong = humanLegalActions.canConcealedKongKinds.length > 0;
   const hasAddedKong = humanLegalActions.canAddedKongKinds.length > 0;
-  const showTingKongPass =
+  const showTingPass =
     human.isTing &&
     humanLegalActions.mustChooseTingAutoPass &&
-    (hasConcealedKong || hasAddedKong);
+    (hasSelfDrawHu || hasConcealedKong || hasAddedKong);
 
-  if (!hasTing && !hasConcealedKong && !hasAddedKong && !showTingKongPass) {
+  if (
+    !hasTing &&
+    !hasSelfDrawHu &&
+    !hasConcealedKong &&
+    !hasAddedKong &&
+    !showTingPass
+  ) {
     return null;
   }
 
+  const drawnKind =
+    hasSelfDrawHu && human.drawnTileId !== null
+      ? tileKindOf(human.drawnTileId)
+      : undefined;
+
   return (
     <div className="flex items-center gap-1.5 glass-panel px-2.5 py-1 rounded-xl animate-modal-pop">
+      {drawnKind !== undefined && (
+        <div className="flex items-center gap-1 pr-1.5 border-r border-amber-400/30">
+          <MahjongTile kind={drawnKind} variant="mini" />
+          <span className="text-[11px] font-bold text-amber-100">
+            {getTileName(drawnKind)}
+          </span>
+        </div>
+      )}
       {hasTing && (
         <button
           type="button"
@@ -146,6 +168,15 @@ export function ActionBar({
           className="crimson-btn px-3 py-1 rounded-lg text-xs font-black tracking-wider cursor-pointer animate-pulse-glow"
         >
           报听
+        </button>
+      )}
+      {hasSelfDrawHu && (
+        <button
+          type="button"
+          onClick={onSelfDrawHu}
+          className="crimson-btn px-3 py-1 rounded-lg text-xs font-black tracking-wider cursor-pointer animate-pulse-glow"
+        >
+          自摸
         </button>
       )}
       {humanLegalActions.canConcealedKongKinds.map((k) => (
@@ -168,13 +199,13 @@ export function ActionBar({
           补杠 {getTileName(k)}
         </button>
       ))}
-      {showTingKongPass && (
+      {showTingPass && (
         <button
           type="button"
           onClick={onTingAutoPass}
-          className="px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-400/40 text-[11px] font-bold text-slate-200 cursor-pointer"
+          className="px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-400/40 text-[11px] font-bold text-slate-200 cursor-pointer hover:bg-slate-700"
         >
-          过（自动打出）
+          过
         </button>
       )}
     </div>
