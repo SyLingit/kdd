@@ -252,17 +252,24 @@ function drawTileFace(ctx: CanvasRenderingContext2D, kind: TileKind): void {
   ctx.stroke();
 
   if (kind < 9) {
-    // 万子
+    // 万子（加微描边增粗，确保斜视角下清晰厚实）
     const numeral = WAN_NUMERALS[kind]!;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3.5;
+
     ctx.fillStyle = C_INK;
-    ctx.font = "900 112px 'Songti SC', 'STSong', 'Noto Serif CJK SC', serif";
-    ctx.fillText(numeral, TEX_W / 2, 102);
+    ctx.strokeStyle = C_INK;
+    ctx.font = "900 120px 'Songti SC', 'STSong', 'Noto Serif CJK SC', serif";
+    ctx.strokeText(numeral, TEX_W / 2, 100);
+    ctx.fillText(numeral, TEX_W / 2, 100);
 
     ctx.fillStyle = C_RED;
-    ctx.font = "900 124px 'Songti SC', 'STSong', 'Noto Serif CJK SC', serif";
-    ctx.fillText('萬', TEX_W / 2, 238);
+    ctx.strokeStyle = C_RED;
+    ctx.font = "900 130px 'Songti SC', 'STSong', 'Noto Serif CJK SC', serif";
+    ctx.strokeText('萬', TEX_W / 2, 240);
+    ctx.fillText('萬', TEX_W / 2, 240);
     return;
   }
 
@@ -454,10 +461,15 @@ function drawTileFace(ctx: CanvasRenderingContext2D, kind: TileKind): void {
   }
 
   const char = HONOR_CHARS[kind - 27] ?? '?';
-  ctx.fillStyle = kind === 31 ? C_RED : kind === 32 ? C_GREEN : C_INK;
+  const color = kind === 31 ? C_RED : kind === 32 ? C_GREEN : C_INK;
+  ctx.fillStyle = color;
+  ctx.strokeStyle = color;
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 4;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = "900 176px 'Songti SC', 'STSong', 'Noto Serif CJK SC', serif";
+  ctx.font = "900 186px 'Songti SC', 'STSong', 'Noto Serif CJK SC', serif";
+  ctx.strokeText(char, TEX_W / 2, 178);
   ctx.fillText(char, TEX_W / 2, 178);
 }
 
@@ -652,30 +664,30 @@ export function drawCompassCanvas(
       ctx.fillStyle = '#fbbf24';
       ctx.shadowColor = 'rgba(251, 191, 36, 0.95)';
       ctx.shadowBlur = 18;
-      drawRoundedRectPath(ctx, -43, -28, 86, 56, 14);
+      drawRoundedRectPath(ctx, -47, -30, 94, 60, 14);
       ctx.fill();
       ctx.shadowBlur = 0;
       ctx.fillStyle = '#451a03';
     } else {
-      ctx.fillStyle = 'rgba(4, 28, 21, 0.78)';
-      drawRoundedRectPath(ctx, -38, -26, 76, 52, 12);
+      ctx.fillStyle = 'rgba(4, 28, 21, 0.82)';
+      drawRoundedRectPath(ctx, -42, -28, 84, 56, 12);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(254, 243, 199, 0.25)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(254, 243, 199, 0.32)';
+      ctx.lineWidth = 2.5;
       ctx.stroke();
-      ctx.fillStyle = 'rgba(254, 243, 199, 0.94)';
+      ctx.fillStyle = '#fef3c7';
     }
-    ctx.font = "900 46px 'PingFang SC', sans-serif";
+    ctx.font = "900 54px 'PingFang SC', sans-serif";
     ctx.fillText(label, 0, 2);
     ctx.restore();
   }
 
-  // 中央信息文字（大号高对比度 3 行）
+  // 中央信息文字（超大号高对比度 3 行）
   const reserved = getReservedWallCount(data.wallTailDrawnCount);
   const playable = Math.max(0, data.wallCount - reserved);
 
   ctx.fillStyle = '#fde68a';
-  ctx.font = "800 34px 'PingFang SC', sans-serif";
+  ctx.font = "800 38px 'PingFang SC', sans-serif";
   ctx.fillText(
     `第${data.circleNumber}圈${data.targetCircles ? `/${data.targetCircles}` : ''} · ${data.roundNumber}局`,
     S / 2,
@@ -683,16 +695,16 @@ export function drawCompassCanvas(
   );
 
   ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
-  ctx.shadowBlur = 8;
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
+  ctx.shadowBlur = 10;
   ctx.fillStyle = playable <= 10 ? '#fda4af' : '#fde047';
-  ctx.font = "900 66px 'PingFang SC', sans-serif";
-  ctx.fillText(`余 ${playable} 张`, S / 2, 254);
+  ctx.font = "900 76px 'PingFang SC', sans-serif";
+  ctx.fillText(`余 ${playable} 张`, S / 2, 256);
   ctx.restore();
 
   ctx.fillStyle = '#6ee7b7';
-  ctx.font = "700 30px 'PingFang SC', sans-serif";
-  ctx.fillText(`庄 ${data.circleRotationProgress}/4 · 留${reserved}`, S / 2, 346);
+  ctx.font = "800 34px 'PingFang SC', sans-serif";
+  ctx.fillText(`庄 ${data.circleRotationProgress}/4 · 留${reserved}`, S / 2, 352);
 
   ctx.restore();
 }
