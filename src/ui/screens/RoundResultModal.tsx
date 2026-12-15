@@ -36,7 +36,7 @@ export function RoundResultModal({
     <div className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
       <div className="glass-panel rounded-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden animate-modal-pop">
         {/* 头部横幅 */}
-        <div className="px-4 py-2.5 mahjong-wood-frame border-b border-amber-400/40 flex items-center justify-between">
+        <div className="shrink-0 px-4 py-2 mahjong-wood-frame border-b border-amber-400/40 flex items-center justify-between">
           <div>
             <h2 className="text-base sm:text-xl font-black text-amber-200">
               {titleText}
@@ -62,10 +62,10 @@ export function RoundResultModal({
         </div>
 
         {/* 主体 */}
-        <div className="p-3 sm:p-4 overflow-y-auto space-y-3">
+        <div className="flex-1 min-h-0 p-2.5 sm:p-3.5 overflow-y-auto space-y-2">
           {/* 赢家牌面展示 */}
           {winner && result.winEvaluation && (
-            <div className="rounded-xl bg-emerald-950/80 border border-amber-400/25 p-2.5 space-y-2">
+            <div className="rounded-xl bg-emerald-950/80 border border-amber-400/25 p-2 space-y-1.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 {result.winEvaluation.patterns.map((p) => {
                   const info = PATTERN_LABELS[p];
@@ -148,11 +148,11 @@ export function RoundResultModal({
             <table className="w-full text-xs sm:text-sm text-left">
               <thead className="bg-emerald-950 text-amber-200/90">
                 <tr>
-                  <th className="px-2.5 py-1.5">玩家</th>
-                  <th className="px-2 py-1.5 text-right">胡牌分</th>
-                  <th className="px-2 py-1.5 text-right">杠分</th>
-                  <th className="px-2 py-1.5 text-right">本局净分</th>
-                  <th className="px-2.5 py-1.5 text-right">当前总分</th>
+                  <th className="px-2.5 py-1 sm:py-1.5">玩家</th>
+                  <th className="px-2 py-1 sm:py-1.5 text-right">胡牌分</th>
+                  <th className="px-2 py-1 sm:py-1.5 text-right">杠分</th>
+                  <th className="px-2 py-1 sm:py-1.5 text-right">本局净分</th>
+                  <th className="px-2.5 py-1 sm:py-1.5 text-right">当前总分</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-emerald-800/60 bg-emerald-950/55">
@@ -164,7 +164,7 @@ export function RoundResultModal({
                   const isWin = result.winnerSeat === s;
                   return (
                     <tr key={s} className={isWin ? 'bg-amber-400/10' : ''}>
-                      <td className="px-2.5 py-1.5 font-bold text-amber-50">
+                      <td className="px-2.5 py-1 sm:py-1.5 font-bold text-amber-50">
                         <span className="text-amber-300 mr-1">[{WIND_LABELS[p.wind]}]</span>
                         {SEAT_PROFILES[s].name}
                         {result.dealerSeat === s && (
@@ -173,16 +173,16 @@ export function RoundResultModal({
                           </span>
                         )}
                       </td>
-                      <td className={`px-2 py-1.5 text-right tabular-nums ${huD > 0 ? 'text-amber-300 font-bold' : huD < 0 ? 'text-rose-300' : 'text-emerald-200/60'}`}>
+                      <td className={`px-2 py-1 sm:py-1.5 text-right tabular-nums ${huD > 0 ? 'text-amber-300 font-bold' : huD < 0 ? 'text-rose-300' : 'text-emerald-200/60'}`}>
                         {huD > 0 ? `+${huD}` : huD}
                       </td>
-                      <td className={`px-2 py-1.5 text-right tabular-nums ${kongD > 0 ? 'text-amber-300 font-bold' : kongD < 0 ? 'text-rose-300' : 'text-emerald-200/60'}`}>
+                      <td className={`px-2 py-1 sm:py-1.5 text-right tabular-nums ${kongD > 0 ? 'text-amber-300 font-bold' : kongD < 0 ? 'text-rose-300' : 'text-emerald-200/60'}`}>
                         {kongD > 0 ? `+${kongD}` : kongD}
                       </td>
-                      <td className={`px-2 py-1.5 text-right tabular-nums font-black ${netD > 0 ? 'text-amber-300' : netD < 0 ? 'text-rose-300' : 'text-emerald-100'}`}>
+                      <td className={`px-2 py-1 sm:py-1.5 text-right tabular-nums font-black ${netD > 0 ? 'text-amber-300' : netD < 0 ? 'text-rose-300' : 'text-emerald-100'}`}>
                         {netD > 0 ? `+${netD}` : netD}
                       </td>
-                      <td className="px-2.5 py-1.5 text-right tabular-nums font-black text-amber-100">
+                      <td className="px-2.5 py-1 sm:py-1.5 text-right tabular-nums font-black text-amber-100">
                         {p.score}
                       </td>
                     </tr>
@@ -194,7 +194,7 @@ export function RoundResultModal({
         </div>
 
         {/* 底部按钮 */}
-        <div className="px-4 py-2.5 border-t border-amber-400/25 flex items-center justify-between gap-3 bg-emerald-950/70">
+        <div className="shrink-0 px-4 py-2 border-t border-amber-400/25 flex items-center justify-between gap-3 bg-emerald-950/70">
           <button
             type="button"
             onClick={() => {
