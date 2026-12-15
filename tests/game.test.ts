@@ -263,7 +263,7 @@ describe('对局状态机核心规则验证', () => {
     expect(state.roundResult?.winnerSeat).toBe(0);
   });
 
-  it('7墩(14张)荒庄保留杠分；荒庄无杠连庄，荒庄有杠轮庄；B方案转满4位算1圈', () => {
+  it('7墩(14张)荒庄本局杠分作废退回；荒庄无杠连庄，荒庄有杠轮庄；B方案转满4位算1圈', () => {
     const state = createMatch({ targetCircles: 1, seed: 99, humanSeat: 0 });
     const startDealer = state.dealerSeat;
 
@@ -287,7 +287,7 @@ describe('对局状态机核心规则验证', () => {
     expect(state.dealerRotations).toBe(0);
     expect(state.dealerSeat).toBe(startDealer);
 
-    // 场景B：下一局出现杠且荒庄 -> 保留杠分、轮庄 +1
+    // 场景B：下一局出现杠且荒庄 -> 本局杠分作废退回、仍轮庄 +1
     startNextRound(state);
     state.wall = state.wall.slice(0, 14);
     // 构造玩家暗杠（只要牌墙 > 0 仍可杠并补1张 -> 13张，再出牌后下家摸牌前 <=14 荒庄）
@@ -317,8 +317,10 @@ describe('对局状态机核心规则验证', () => {
 
     expect(state.phase).toBe('round_over');
     expect(state.roundResult?.outcome).toBe('draw');
-    expect(state.roundResult?.kongDeltas[dSeat]).toBe(60);
-    expect(state.players[dSeat]!.score).toBe(60); // 杠分保留不退
+    expect(state.roundResult?.roundHadKong).toBe(true);
+    expect(state.roundResult?.kongDeltas).toEqual([0, 0, 0, 0]);
+    expect(state.roundResult?.totalRoundDeltas).toEqual([0, 0, 0, 0]);
+    expect(state.players.map((pl) => pl.score)).toEqual([0, 0, 0, 0]); // 荒庄本局杠分作废退回
     expect(state.dealerRotations).toBe(1);
     expect(state.dealerSeat).toBe((dSeat + 1) % 4);
   });

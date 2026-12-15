@@ -125,7 +125,7 @@ export class MahjongScene3D {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -138,7 +138,7 @@ export class MahjongScene3D {
     this.container.appendChild(this.renderer.domElement);
 
     this.maxAnisotropy = Math.min(
-      8,
+      16,
       this.renderer.capabilities.getMaxAnisotropy()
     );
 
@@ -148,12 +148,15 @@ export class MahjongScene3D {
 
     this.camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.5, 90);
 
-    // 初始化罗盘纹理
+    // 初始化 1024×1024 高清罗盘纹理
     this.compassCanvas = document.createElement('canvas');
-    this.compassCanvas.width = 512;
-    this.compassCanvas.height = 512;
+    this.compassCanvas.width = 1024;
+    this.compassCanvas.height = 1024;
     this.compassTexture = new THREE.CanvasTexture(this.compassCanvas);
     this.compassTexture.colorSpace = THREE.SRGBColorSpace;
+    this.compassTexture.minFilter = THREE.LinearMipmapLinearFilter;
+    this.compassTexture.magFilter = THREE.LinearFilter;
+    this.compassTexture.generateMipmaps = true;
     this.compassTexture.anisotropy = this.maxAnisotropy;
 
     this.lastDiscardMarker = this.buildLastDiscardMarker();
@@ -307,10 +310,10 @@ export class MahjongScene3D {
       }
     }
 
-    // 4. 嵌入式 3D 中央罗盘
+    // 4. 嵌入式 3D 中央罗盘（放大盘面确保手机横屏下风位与余张清晰锐利）
     const compassGroup = new THREE.Group();
     const baseBox = new THREE.Mesh(
-      new THREE.BoxGeometry(3.26, 0.14, 3.26),
+      new THREE.BoxGeometry(4.12, 0.14, 4.12),
       woodMat
     );
     baseBox.position.y = 0.05;
@@ -319,18 +322,18 @@ export class MahjongScene3D {
     compassGroup.add(baseBox);
 
     const goldBezel = new THREE.Mesh(
-      new THREE.BoxGeometry(3.04, 0.16, 3.04),
+      new THREE.BoxGeometry(3.92, 0.16, 3.92),
       goldMat
     );
     goldBezel.position.y = 0.055;
     compassGroup.add(goldBezel);
 
     const compassFace = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.88, 2.88),
+      new THREE.PlaneGeometry(3.74, 3.74),
       new THREE.MeshStandardMaterial({
         map: this.compassTexture,
-        roughness: 0.32,
-        metalness: 0.08,
+        roughness: 0.48,
+        metalness: 0.06,
       })
     );
     compassFace.rotation.x = -Math.PI / 2;
@@ -386,6 +389,7 @@ export class MahjongScene3D {
 
   public resize(width: number, height: number): void {
     if (width <= 0 || height <= 0) return;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
@@ -394,7 +398,7 @@ export class MahjongScene3D {
 
   /**
    * 通过投影关键边界点自动适配任何宽高比（16:9桌面 / 4:3窄屏 / 21:9 iPhone横屏），
-   * 确保红木牌桌与前景 14 张 3D 手牌始终完整入镜。
+   * 在不裁切任何手牌与桌面的前提下尽可能拉近镜头，让牌面更清晰饱满。
    */
   private updateCameraFraming(): void {
     const dir =
@@ -408,18 +412,18 @@ export class MahjongScene3D {
         : new THREE.Vector3(0, -0.2, 0.45);
 
     const criticalPoints = [
-      new THREE.Vector3(-10.1, 0.3, -10.1),
-      new THREE.Vector3(10.1, 0.3, -10.1),
-      new THREE.Vector3(-10.1, 0.3, 9.8),
-      new THREE.Vector3(10.1, 0.3, 9.8),
-      new THREE.Vector3(-7.6, 1.35, 8.2),
-      new THREE.Vector3(7.6, 1.35, 8.2),
+      new THREE.Vector3(-9.6, 0.3, -9.6),
+      new THREE.Vector3(9.6, 0.3, -9.6),
+      new THREE.Vector3(-9.6, 0.3, 9.4),
+      new THREE.Vector3(9.6, 0.3, 9.4),
+      new THREE.Vector3(-7.5, 1.4, 8.2),
+      new THREE.Vector3(7.5, 1.4, 8.2),
     ];
 
     const tempCam = this.camera.clone();
-    let distance = this.preset === 'classic3d' ? 18.2 : 18.5;
+    let distance = this.preset === 'classic3d' ? 15.6 : 16.0;
 
-    for (let iter = 0; iter < 40; iter++) {
+    for (let iter = 0; iter < 50; iter++) {
       tempCam.position.copy(target).addScaledVector(dir, distance);
       tempCam.lookAt(target);
       tempCam.updateMatrixWorld();
@@ -427,13 +431,13 @@ export class MahjongScene3D {
       let fits = true;
       for (const pt of criticalPoints) {
         const projected = pt.clone().project(tempCam);
-        if (Math.abs(projected.x) > 0.94 || Math.abs(projected.y) > 0.93) {
+        if (Math.abs(projected.x) > 0.955 || Math.abs(projected.y) > 0.95) {
           fits = false;
           break;
         }
       }
       if (fits) break;
-      distance += 0.55;
+      distance += 0.35;
     }
 
     this.baseCameraTarget.copy(target);
@@ -559,9 +563,9 @@ export class MahjongScene3D {
     const reservedCutoffStack =
       Math.floor(tailDrawn / 2) + (tailDrawn % 2) + 7;
 
-    const wallScale = 0.68;
-    const step = TILE_W * wallScale + 0.03;
-    const radius = 5.42;
+    const wallScale = 0.64;
+    const step = TILE_W * wallScale + 0.025;
+    const radius = 5.78;
 
     const sides = [
       { basePos: (idx: number) => [-(idx - 8) * step, -radius], rotY: Math.PI },
@@ -615,9 +619,9 @@ export class MahjongScene3D {
     this.lastDiscardTargetPos = null;
     this.flyingDiscard = null;
 
-    const riverScale = 0.72;
-    const stepX = TILE_W * riverScale + 0.04;
-    const stepZ = TILE_H * riverScale + 0.05;
+    const riverScale = 0.82;
+    const stepX = TILE_W * riverScale + 0.025;
+    const stepZ = TILE_H * riverScale + 0.035;
     const perRow = 6;
     const lastId = state.lastDiscard?.tileId ?? null;
 
@@ -635,7 +639,7 @@ export class MahjongScene3D {
         const col = i % perRow;
         const row = Math.floor(i / perRow);
         const offsetAlong = (col - (perRow - 1) / 2) * stepX;
-        const distFromCenter = 2.18 + row * stepZ;
+        const distFromCenter = 2.68 + row * stepZ;
 
         const mesh = createTileMesh(rec.kind, {
           showFace: !rec.isTingDiscard,
@@ -709,8 +713,8 @@ export class MahjongScene3D {
       state.phase === 'round_over' || state.phase === 'match_over';
     const roundRes = state.roundResult;
 
-    const handScale = isRevealed ? 0.78 : 0.88;
-    const meldScale = 0.68;
+    const handScale = isRevealed ? 0.90 : 0.88;
+    const meldScale = 0.78;
     const step = TILE_W * handScale + 0.03;
 
     const placeSeatTransform = (
@@ -790,7 +794,7 @@ export class MahjongScene3D {
         const y = isRevealed
           ? TILE_D * handScale * 0.5 + (it.isWin ? 0.08 : 0)
           : (TILE_H * handScale) / 2;
-        const tf = placeSeatTransform(s, along, y, 7.25);
+        const tf = placeSeatTransform(s, along, y, 7.55);
 
         const holder = new THREE.Group();
         holder.position.set(tf.x, tf.y, tf.z);
@@ -828,7 +832,7 @@ export class MahjongScene3D {
 
           const y = TILE_D * meldScale * 0.5;
           const pos = meldCursor + m * (TILE_W * meldScale + 0.02);
-          const tf = placeSeatTransform(s, pos, y, 7.25);
+          const tf = placeSeatTransform(s, pos, y, 7.55);
 
           const holder = new THREE.Group();
           holder.position.set(tf.x, tf.y, tf.z);
@@ -846,9 +850,9 @@ export class MahjongScene3D {
     const p0 = state.players[0];
     if (p0.melds.length === 0) return;
 
-    const meldScale = 0.78;
-    let cursorX = -8.35;
-    const z = 6.55;
+    const meldScale = 0.84;
+    let cursorX = -8.4;
+    const z = 6.68;
     const y = TILE_D * meldScale * 0.5;
 
     for (const meld of p0.melds) {
@@ -925,8 +929,8 @@ export class MahjongScene3D {
       });
     }
 
-    const scale = 1.15;
-    const step = TILE_W * scale + 0.04;
+    const scale = 1.2;
+    const step = TILE_W * scale + 0.035;
     const hasDrawnGap = ordered.some((o) => o.isDrawn);
     const drawnGap = hasDrawnGap ? 0.38 : 0;
     const totalWidth = Math.max(0, ordered.length - 1) * step + drawnGap;
@@ -951,8 +955,8 @@ export class MahjongScene3D {
       mesh.scale.setScalar(scale);
 
       const x = startX + idx * step + (isDrawn ? drawnGap : 0);
-      const baseY = 0.72 + (isWin ? 0.24 : 0);
-      const baseZ = 7.75;
+      const baseY = 0.74 + (isWin ? 0.24 : 0);
+      const baseZ = 7.88;
       const isSelected = !isRevealed && options.selectedTileId === id;
 
       if (isRevealed) {

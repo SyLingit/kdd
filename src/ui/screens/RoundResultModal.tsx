@@ -138,8 +138,8 @@ export function RoundResultModal({
           )}
 
           {isDraw && (
-            <div className="rounded-xl bg-emerald-950/70 border border-amber-400/20 p-3 text-center text-xs sm:text-sm text-emerald-100/90">
-              牌墙已摸至最后 7 墩保留牌，本局荒庄不计胡牌分，已产生的杠分全部保留。
+            <div className="rounded-xl bg-emerald-950/70 border border-amber-400/20 p-2.5 text-center text-xs sm:text-sm text-emerald-100/90">
+              牌墙已摸至最后 7 墩保留牌，本局荒庄不计胡牌分，本局已产生的杠分作废退回。
             </div>
           )}
 

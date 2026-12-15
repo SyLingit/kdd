@@ -5,14 +5,15 @@ import { WIND_LABELS } from '../ui/constants/players.ts';
 
 const TEX_W = 256;
 const TEX_H = 340;
+const TEX_SCALE = 2; // 512×680 高清纹理
 
 const WAN_NUMERALS = ['一', '二', '三', '四', '五', '六', '七', '八', '九'] as const;
 const HONOR_CHARS = ['東', '南', '西', '北', '中', '發', '白'] as const;
 
-const C_BLUE = '#183a75';
-const C_GREEN = '#0c7c46';
-const C_RED = '#c91b1b';
-const C_INK = '#152038';
+const C_BLUE = '#102e6b';
+const C_GREEN = '#086c3b';
+const C_RED = '#c41414';
+const C_INK = '#0e172a';
 const C_GOLD = '#c98a18';
 
 const faceCache = new Map<TileKind, THREE.CanvasTexture>();
@@ -237,10 +238,10 @@ function drawYaojiBird(ctx: CanvasRenderingContext2D): void {
 }
 
 function drawTileFace(ctx: CanvasRenderingContext2D, kind: TileKind): void {
-  // 瓷白底色微渐变
+  // 高对比瓷白底色微渐变
   const grad = ctx.createLinearGradient(0, 0, 0, TEX_H);
-  grad.addColorStop(0, '#fffefb');
-  grad.addColorStop(1, '#f4ecdb');
+  grad.addColorStop(0, '#ffffff');
+  grad.addColorStop(1, '#f8f3e8');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, TEX_W, TEX_H);
 
@@ -462,16 +463,22 @@ function drawTileFace(ctx: CanvasRenderingContext2D, kind: TileKind): void {
 
 export function getTileFaceTexture(
   kind: TileKind,
-  anisotropy = 8
+  anisotropy = 16
 ): THREE.CanvasTexture {
   const existing = faceCache.get(kind);
   if (existing) return existing;
 
-  const [canvas, ctx] = makeCanvas(TEX_W, TEX_H);
+  const [canvas, ctx] = makeCanvas(TEX_W * TEX_SCALE, TEX_H * TEX_SCALE);
+  ctx.save();
+  ctx.scale(TEX_SCALE, TEX_SCALE);
   drawTileFace(ctx, kind);
+  ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
   tex.anisotropy = anisotropy;
   tex.needsUpdate = true;
   faceCache.set(kind, tex);
@@ -480,12 +487,14 @@ export function getTileFaceTexture(
 
 export function getJadeBackTexture(
   isTingSeal: boolean,
-  anisotropy = 8
+  anisotropy = 16
 ): THREE.CanvasTexture {
   if (isTingSeal && jadeBackTing) return jadeBackTing;
   if (!isTingSeal && jadeBackNormal) return jadeBackNormal;
 
-  const [canvas, ctx] = makeCanvas(TEX_W, TEX_H);
+  const [canvas, ctx] = makeCanvas(TEX_W * TEX_SCALE, TEX_H * TEX_SCALE);
+  ctx.save();
+  ctx.scale(TEX_SCALE, TEX_SCALE);
   const grad = ctx.createLinearGradient(0, 0, TEX_W, TEX_H);
   grad.addColorStop(0, '#189c6d');
   grad.addColorStop(0.5, '#0f7853');
@@ -530,9 +539,13 @@ export function getJadeBackTexture(
     ctx.closePath();
     ctx.stroke();
   }
+  ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
   tex.anisotropy = anisotropy;
   tex.needsUpdate = true;
 
@@ -592,36 +605,39 @@ export function drawCompassCanvas(
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  const S = canvas.width;
-  ctx.clearRect(0, 0, S, S);
+  const S = 512;
+  const scaleFactor = canvas.width / S;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+  ctx.scale(scaleFactor, scaleFactor);
 
   // 底座暗翡翠盘面
   const bgGrad = ctx.createRadialGradient(S / 2, S / 2, 20, S / 2, S / 2, S * 0.52);
-  bgGrad.addColorStop(0, '#0e4a38');
+  bgGrad.addColorStop(0, '#0f513d');
   bgGrad.addColorStop(1, '#06261d');
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, S, S);
 
   // 外圈金边线
-  ctx.strokeStyle = 'rgba(230, 191, 103, 0.72)';
+  ctx.strokeStyle = 'rgba(240, 200, 108, 0.85)';
   ctx.lineWidth = 10;
-  drawRoundedRectPath(ctx, 14, 14, S - 28, S - 28, 36);
+  drawRoundedRectPath(ctx, 12, 12, S - 24, S - 24, 34);
   ctx.stroke();
 
   // 中央小方盘
-  ctx.fillStyle = 'rgba(4, 28, 21, 0.92)';
-  drawRoundedRectPath(ctx, 98, 98, S - 196, S - 196, 26);
+  ctx.fillStyle = 'rgba(3, 24, 18, 0.94)';
+  drawRoundedRectPath(ctx, 88, 88, S - 176, S - 176, 24);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(230, 191, 103, 0.5)';
+  ctx.strokeStyle = 'rgba(240, 200, 108, 0.62)';
   ctx.lineWidth = 4;
   ctx.stroke();
 
   // 四个方向风位（0=下，1=右，2=上，3=左）
-  const positions: Array<{ seat: SeatIndex; x: number; y: number; rot: number }> = [
-    { seat: 2, x: S / 2, y: 56, rot: 0 },
-    { seat: 0, x: S / 2, y: S - 56, rot: 0 },
-    { seat: 3, x: 56, y: S / 2, rot: 0 },
-    { seat: 1, x: S - 56, y: S / 2, rot: 0 },
+  const positions: Array<{ seat: SeatIndex; x: number; y: number }> = [
+    { seat: 2, x: S / 2, y: 44 },
+    { seat: 0, x: S / 2, y: S - 44 },
+    { seat: 3, x: 44, y: S / 2 },
+    { seat: 1, x: S - 44, y: S / 2 },
   ];
 
   ctx.textAlign = 'center';
@@ -634,40 +650,49 @@ export function drawCompassCanvas(
     ctx.translate(pos.x, pos.y);
     if (isActive) {
       ctx.fillStyle = '#fbbf24';
-      ctx.shadowColor = 'rgba(251, 191, 36, 0.9)';
+      ctx.shadowColor = 'rgba(251, 191, 36, 0.95)';
       ctx.shadowBlur = 18;
-      drawRoundedRectPath(ctx, -38, -24, 76, 48, 12);
+      drawRoundedRectPath(ctx, -43, -28, 86, 56, 14);
       ctx.fill();
       ctx.shadowBlur = 0;
       ctx.fillStyle = '#451a03';
     } else {
-      ctx.fillStyle = 'rgba(254, 243, 199, 0.72)';
+      ctx.fillStyle = 'rgba(4, 28, 21, 0.78)';
+      drawRoundedRectPath(ctx, -38, -26, 76, 52, 12);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(254, 243, 199, 0.25)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(254, 243, 199, 0.94)';
     }
-    ctx.font = "900 34px 'PingFang SC', sans-serif";
+    ctx.font = "900 46px 'PingFang SC', sans-serif";
     ctx.fillText(label, 0, 2);
     ctx.restore();
   }
 
-  // 中央信息文字
+  // 中央信息文字（大号高对比度 3 行）
   const reserved = getReservedWallCount(data.wallTailDrawnCount);
   const playable = Math.max(0, data.wallCount - reserved);
+
   ctx.fillStyle = '#fde68a';
-  ctx.font = "700 28px 'PingFang SC', sans-serif";
+  ctx.font = "800 34px 'PingFang SC', sans-serif";
   ctx.fillText(
-    `第${data.circleNumber}圈${data.targetCircles ? `/${data.targetCircles}` : ''}`,
+    `第${data.circleNumber}圈${data.targetCircles ? `/${data.targetCircles}` : ''} · ${data.roundNumber}局`,
     S / 2,
-    158
+    154
   );
 
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = playable <= 10 ? '#fda4af' : '#fde047';
+  ctx.font = "900 66px 'PingFang SC', sans-serif";
+  ctx.fillText(`余 ${playable} 张`, S / 2, 254);
+  ctx.restore();
+
   ctx.fillStyle = '#6ee7b7';
-  ctx.font = "600 26px 'PingFang SC', sans-serif";
-  ctx.fillText(`${data.roundNumber}局 · 庄${data.circleRotationProgress}/4`, S / 2, 206);
+  ctx.font = "700 30px 'PingFang SC', sans-serif";
+  ctx.fillText(`庄 ${data.circleRotationProgress}/4 · 留${reserved}`, S / 2, 346);
 
-  ctx.fillStyle = playable <= 10 ? '#fda4af' : '#fbbf24';
-  ctx.font = "900 44px 'PingFang SC', sans-serif";
-  ctx.fillText(`余 ${playable} 张`, S / 2, 272);
-
-  ctx.fillStyle = 'rgba(167, 243, 208, 0.65)';
-  ctx.font = "600 23px 'PingFang SC', sans-serif";
-  ctx.fillText(`牌墙 ${data.wallCount} (留${reserved})`, S / 2, 330);
+  ctx.restore();
 }

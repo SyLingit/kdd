@@ -68,8 +68,8 @@ function getSharedAssets(): SharedAssets {
   });
   jadeGeo.translate(0, 0, -0.23);
 
-  const facePlaneGeo = new THREE.PlaneGeometry(TILE_W * 0.88, TILE_H * 0.88);
-  const backPlaneGeo = new THREE.PlaneGeometry(TILE_W * 0.88, TILE_H * 0.88);
+  const facePlaneGeo = new THREE.PlaneGeometry(TILE_W * 0.92, TILE_H * 0.92);
+  const backPlaneGeo = new THREE.PlaneGeometry(TILE_W * 0.92, TILE_H * 0.92);
 
   const ivoryMat = new THREE.MeshStandardMaterial({
     color: 0xfbf5e6,
@@ -132,7 +132,7 @@ function getFaceMaterial(
   const mat = new THREE.MeshStandardMaterial({
     map: getTileFaceTexture(kind, anisotropy),
     color: dimmed ? 0xc2b9a5 : 0xffffff,
-    roughness: 0.24,
+    roughness: 0.38,
     metalness: 0.02,
   });
   faceMatCache.set(key, mat);

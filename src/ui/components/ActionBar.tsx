@@ -42,23 +42,23 @@ export function ActionBar({
   // 1. 报听扣牌选择模式
   if (isTingSelectMode) {
     return (
-      <div className="flex items-center gap-2 glass-panel px-3 py-1.5 rounded-full animate-modal-pop">
-        <span className="text-xs text-amber-200 font-bold">
-          请选择带「听」角标的牌扣牌报听
+      <div className="flex items-center gap-1.5 glass-panel px-2.5 py-1 rounded-full animate-modal-pop">
+        <span className="text-[11px] text-amber-200 font-bold">
+          点选带「听」角标的牌扣牌报听
         </span>
         {hasSelectedTingOption && (
           <button
             type="button"
             onClick={onConfirmTing}
-            className="gold-btn px-3.5 py-1 rounded-full text-xs font-black cursor-pointer"
+            className="gold-btn px-2.5 py-0.5 rounded-full text-[11px] font-black cursor-pointer"
           >
-            确认扣牌报听
+            确认报听
           </button>
         )}
         <button
           type="button"
           onClick={onCancelTingMode}
-          className="px-3 py-1 rounded-full bg-emerald-900/90 border border-emerald-400/40 text-xs font-bold text-emerald-100 cursor-pointer"
+          className="px-2.5 py-0.5 rounded-full bg-emerald-900/90 border border-emerald-400/40 text-[11px] font-bold text-emerald-100 cursor-pointer"
         >
           取消
         </button>
@@ -74,11 +74,11 @@ export function ActionBar({
       : gameState.pendingClaim?.kind;
 
     return (
-      <div className="flex items-center gap-2.5 glass-panel px-3.5 py-2 rounded-2xl animate-modal-pop">
+      <div className="flex items-center gap-1.5 glass-panel px-2.5 py-1 rounded-xl animate-modal-pop">
         {targetKind !== undefined && (
-          <div className="flex items-center gap-1.5 pr-2 border-r border-amber-400/30">
+          <div className="flex items-center gap-1 pr-1.5 border-r border-amber-400/30">
             <MahjongTile kind={targetKind} variant="mini" />
-            <span className="text-xs font-bold text-amber-100">
+            <span className="text-[11px] font-bold text-amber-100">
               {getTileName(targetKind)}
             </span>
           </div>
@@ -88,7 +88,7 @@ export function ActionBar({
           <button
             type="button"
             onClick={() => onClaim({ type: 'hu' })}
-            className="crimson-btn px-4 py-1.5 rounded-xl text-sm font-black tracking-wider cursor-pointer animate-pulse-glow"
+            className="crimson-btn px-3 py-1 rounded-lg text-xs font-black tracking-wider cursor-pointer animate-pulse-glow"
           >
             {isRobKong ? '抢杠胡' : '胡'}
           </button>
@@ -97,7 +97,7 @@ export function ActionBar({
           <button
             type="button"
             onClick={() => onClaim({ type: 'exposed_kong' })}
-            className="gold-btn px-4 py-1.5 rounded-xl text-sm font-black cursor-pointer"
+            className="gold-btn px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-black cursor-pointer"
           >
             明杠
           </button>
@@ -106,7 +106,7 @@ export function ActionBar({
           <button
             type="button"
             onClick={() => onClaim({ type: 'pong' })}
-            className="emerald-btn px-4 py-1.5 rounded-xl text-sm font-black cursor-pointer"
+            className="emerald-btn px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-black cursor-pointer"
           >
             碰
           </button>
@@ -114,7 +114,7 @@ export function ActionBar({
         <button
           type="button"
           onClick={() => onClaim({ type: 'pass' })}
-          className="px-3.5 py-1.5 rounded-xl bg-slate-800/90 border border-slate-400/40 text-xs font-bold text-slate-200 cursor-pointer hover:bg-slate-700"
+          className="px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-400/40 text-[11px] font-bold text-slate-200 cursor-pointer hover:bg-slate-700"
         >
           过
         </button>
@@ -138,12 +138,12 @@ export function ActionBar({
   }
 
   return (
-    <div className="flex items-center gap-2 glass-panel px-3 py-1.5 rounded-2xl animate-modal-pop">
+    <div className="flex items-center gap-1.5 glass-panel px-2.5 py-1 rounded-xl animate-modal-pop">
       {hasTing && (
         <button
           type="button"
           onClick={onEnterTingMode}
-          className="crimson-btn px-4 py-1.5 rounded-xl text-sm font-black tracking-wider cursor-pointer animate-pulse-glow"
+          className="crimson-btn px-3 py-1 rounded-lg text-xs font-black tracking-wider cursor-pointer animate-pulse-glow"
         >
           报听
         </button>
@@ -153,7 +153,7 @@ export function ActionBar({
           key={`ck-${k}`}
           type="button"
           onClick={() => onConcealedKong(k)}
-          className="gold-btn px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-black cursor-pointer"
+          className="gold-btn px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-black cursor-pointer"
         >
           暗杠 {getTileName(k)}
         </button>
@@ -163,7 +163,7 @@ export function ActionBar({
           key={`ak-${k}`}
           type="button"
           onClick={() => onAddedKong(k)}
-          className="gold-btn px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-black cursor-pointer"
+          className="gold-btn px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-black cursor-pointer"
         >
           补杠 {getTileName(k)}
         </button>
@@ -172,7 +172,7 @@ export function ActionBar({
         <button
           type="button"
           onClick={onTingAutoPass}
-          className="px-3.5 py-1.5 rounded-xl bg-slate-800/90 border border-slate-400/40 text-xs font-bold text-slate-200 cursor-pointer"
+          className="px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-400/40 text-[11px] font-bold text-slate-200 cursor-pointer"
         >
           过（自动打出）
         </button>

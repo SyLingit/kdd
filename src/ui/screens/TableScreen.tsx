@@ -220,7 +220,7 @@ export function TableScreen({ controller }: TableScreenProps) {
 
         {/* 底部悬浮区：听口提示 + 碰杠胡操作栏 + 左下角玩家信息 */}
         <div className="relative flex flex-col items-center pb-1">
-          <div className="pointer-events-auto flex flex-col items-center gap-1.5 mb-[clamp(48px,14vh,106px)]">
+          <div className="pointer-events-auto flex flex-col items-center gap-1.5 mb-[clamp(76px,22dvh,128px)]">
             {!isRoundEnded && selectedTingOption && (
               <TingTooltip
                 title={

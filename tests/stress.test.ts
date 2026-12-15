@@ -122,6 +122,8 @@ describe('1000 局 AI 全自动压力测试', () => {
       } else {
         drawCount++;
         expect(result.huDeltas).toEqual([0, 0, 0, 0]);
+        expect(result.kongDeltas).toEqual([0, 0, 0, 0]);
+        expect(result.totalRoundDeltas).toEqual([0, 0, 0, 0]);
         expect(result.dealerRotated).toBe(result.roundHadKong);
       }
     }

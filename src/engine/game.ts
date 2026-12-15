@@ -1062,6 +1062,13 @@ function finishRoundByHu(
 }
 
 function finishRoundByDraw(state: GameState): void {
+  // 荒庄时本局已经产生的杠分全部作废退回（不计分），但仍按 roundHadKong 决定是否换庄
+  for (let s = 0; s < 4; s++) {
+    state.players[s]!.score -= state.roundKongDeltas[s]!;
+    state.players[s]!.roundKongScore = 0;
+  }
+  state.roundKongDeltas = emptyDeltas();
+
   const dealerRotated = state.roundHadKong;
   const currentDealer = state.dealerSeat;
   const currentCircle = state.circleNumber;
@@ -1092,8 +1099,8 @@ function finishRoundByDraw(state: GameState): void {
     winTile: null,
     winEvaluation: null,
     huDeltas: emptyDeltas(),
-    kongDeltas: [...state.roundKongDeltas] as [number, number, number, number],
-    totalRoundDeltas: [...state.roundKongDeltas] as [number, number, number, number],
+    kongDeltas: emptyDeltas(),
+    totalRoundDeltas: emptyDeltas(),
     roundHadKong: state.roundHadKong,
     nextDealerSeat: state.dealerSeat,
     dealerRotated,

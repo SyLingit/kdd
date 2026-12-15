@@ -396,7 +396,7 @@ export function useMahjongController() {
     ) {
       handledActionAudio = true;
       audioManager.playDrawRound();
-      triggerEffect('draw', '荒庄', '保留杠分，准备下一局', 0.4);
+      triggerEffect('draw', '荒庄', '本局杠分作废，准备下一局', 0.4);
     }
 
     // 3. 碰牌事件
