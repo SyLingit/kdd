@@ -23,6 +23,7 @@ export function TableScreen({ controller }: TableScreenProps) {
   const [confirmExit, setConfirmExit] = useState(false);
   const [inspectingTable, setInspectingTable] = useState(false);
   const [readyResultRound, setReadyResultRound] = useState<number | null>(null);
+  const [showTingWaits, setShowTingWaits] = useState(false);
 
   const {
     gameState,
@@ -59,6 +60,11 @@ export function TableScreen({ controller }: TableScreenProps) {
       ),
     [humanLegalActions]
   );
+
+  // 每局开局或新报听时默认折叠右下角听口浮窗，避免遮挡手牌
+  useEffect(() => {
+    setShowTingWaits(false);
+  }, [gameState?.roundNumber, gameState?.players[0]?.isTing]);
 
   // 终局先留 ~1.05s 给 3D 四家摊牌与胡牌/荒庄动画展示，再自动弹出结算面板
   useEffect(() => {
@@ -227,15 +233,6 @@ export function TableScreen({ controller }: TableScreenProps) {
               />
             )}
 
-            {!isRoundEnded && !selectedTingOption && p0.isTing && p0.tingAnalysis && (
-              <TingTooltip
-                title="已报听 · 当前听口："
-                analysis={p0.tingAnalysis}
-                remainingCounts={remainingCounts}
-                compact
-              />
-            )}
-
             <ActionBar
               gameState={gameState}
               humanLegalActions={humanLegalActions}
@@ -276,6 +273,36 @@ export function TableScreen({ controller }: TableScreenProps) {
               compact
             />
           </div>
+
+          {!isRoundEnded && p0.isTing && p0.tingAnalysis && (
+            <div className="pointer-events-auto absolute right-1 sm:right-3 bottom-1 flex flex-col items-end gap-1.5">
+              {showTingWaits && (
+                <TingTooltip
+                  analysis={p0.tingAnalysis}
+                  remainingCounts={remainingCounts}
+                  minimal
+                />
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  audioManager.playUiClick();
+                  setShowTingWaits((v) => !v);
+                }}
+                aria-expanded={showTingWaits}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-bold shadow-lg flex items-center gap-1.5 cursor-pointer border transition-colors ${
+                  showTingWaits
+                    ? 'bg-emerald-900/95 border-amber-300 text-amber-200'
+                    : 'bg-emerald-950/90 border-amber-400/45 text-amber-100 hover:bg-emerald-900'
+                }`}
+              >
+                <span className="px-1 py-0.5 rounded bg-orange-500 text-white text-[10px] font-black leading-none">
+                  听
+                </span>
+                <span>听口</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

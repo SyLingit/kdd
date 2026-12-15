@@ -3,10 +3,11 @@ import type { TingAnalysis } from '../../engine/types.ts';
 import { MahjongTile } from './MahjongTile.tsx';
 
 interface TingTooltipProps {
-  title: string;
+  title?: string;
   analysis: TingAnalysis;
   remainingCounts: readonly number[];
   compact?: boolean;
+  minimal?: boolean;
 }
 
 export function TingTooltip({
@@ -14,8 +15,38 @@ export function TingTooltip({
   analysis,
   remainingCounts,
   compact = false,
+  minimal = false,
 }: TingTooltipProps) {
   if (analysis.structuralWaits.length === 0) return null;
+
+  if (minimal) {
+    return (
+      <div className="glass-panel rounded-xl px-2 py-1.5 flex items-center gap-1.5 flex-wrap max-w-[min(78vw,340px)] shadow-xl animate-modal-pop">
+        {analysis.structuralWaits.map((kind) => {
+          const pts = getTilePoints(kind);
+          const rem = remainingCounts[kind] ?? 0;
+          const remClass =
+            rem === 0
+              ? 'text-emerald-200/45'
+              : pts < 3
+                ? 'text-rose-300'
+                : 'text-amber-300';
+
+          return (
+            <div
+              key={kind}
+              className="flex items-center gap-1 bg-emerald-950/85 border border-amber-400/25 rounded-lg px-1.5 py-0.5"
+            >
+              <MahjongTile kind={kind} variant="mini" />
+              <span className={`text-[11px] font-bold tabular-nums ${remClass}`}>
+                余{rem}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -23,7 +54,9 @@ export function TingTooltip({
         compact ? 'py-1 px-2.5 text-[11px]' : ''
       }`}
     >
-      <span className="text-xs font-black text-amber-300 shrink-0">{title}</span>
+      {title && (
+        <span className="text-xs font-black text-amber-300 shrink-0">{title}</span>
+      )}
       <div className="flex items-center gap-2 flex-wrap">
         {analysis.structuralWaits.map((kind) => {
           const pts = getTilePoints(kind);
