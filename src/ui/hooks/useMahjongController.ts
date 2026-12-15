@@ -1,0 +1,782 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { audioManager } from '../../audio/audioManager.ts';
+import {
+  applyTurnAction,
+  chooseAiClaimAction,
+  chooseAiTurnAction,
+  createMatch,
+  getLegalTurnActions,
+  getRemainingTileCountsForSeat,
+  getTileName,
+  startNextRound,
+  submitClaimDecision,
+  tileKindOf,
+} from '../../engine/index.ts';
+import type {
+  ClaimDecision,
+  GameState,
+  LegalTurnActions,
+  SeatIndex,
+  TileId,
+  TileKind,
+  TurnAction,
+} from '../../engine/index.ts';
+import type { CameraPreset } from '../../scene3d/MahjongScene3D.ts';
+import type { EffectKind, TableEffectEvent } from '../components/EffectOverlay.tsx';
+import type { FloatingScoreDelta } from '../components/PlayerSeat.tsx';
+import { PATTERN_LABELS, SEAT_PROFILES } from '../constants/players.ts';
+
+export type PlaySpeed = 'slow' | 'normal' | 'fast';
+
+export interface CareerStats {
+  totalMatches: number;
+  totalRounds: number;
+  humanWins: number;
+  humanSelfDraws: number;
+  totalKongs: number;
+  bestSingleWin: number;
+  bestPatternLabel: string;
+  bestMultiplier: number;
+  totalScore: number;
+}
+
+const SPEED_DELAY_MS: Record<PlaySpeed, number> = {
+  slow: 550,
+  normal: 320,
+  fast: 140,
+};
+
+const TING_AUTO_DELAY_MS: Record<PlaySpeed, number> = {
+  slow: 600,
+  normal: 440,
+  fast: 220,
+};
+
+const STATS_KEY = 'kdd_career_stats_v1';
+const SPEED_KEY = 'kdd_play_speed_v1';
+const CAMERA_KEY = 'kdd_camera_preset_v1';
+
+const DEFAULT_STATS: CareerStats = {
+  totalMatches: 0,
+  totalRounds: 0,
+  humanWins: 0,
+  humanSelfDraws: 0,
+  totalKongs: 0,
+  bestSingleWin: 0,
+  bestPatternLabel: '',
+  bestMultiplier: 0,
+  totalScore: 0,
+};
+
+function loadStats(): CareerStats {
+  try {
+    const raw = localStorage.getItem(STATS_KEY);
+    if (!raw) return DEFAULT_STATS;
+    return { ...DEFAULT_STATS, ...(JSON.parse(raw) as Partial<CareerStats>) };
+  } catch {
+    return DEFAULT_STATS;
+  }
+}
+
+function saveStats(stats: CareerStats): void {
+  try {
+    localStorage.setItem(STATS_KEY, JSON.stringify(stats));
+  } catch {
+    // 忽略隐私模式存储限制
+  }
+}
+
+function loadSpeed(): PlaySpeed {
+  try {
+    const raw = localStorage.getItem(SPEED_KEY);
+    if (raw === 'slow' || raw === 'normal' || raw === 'fast') return raw;
+  } catch {
+    // ignore
+  }
+  return 'normal';
+}
+
+function loadCameraPreset(): CameraPreset {
+  try {
+    const raw = localStorage.getItem(CAMERA_KEY);
+    if (raw === 'classic3d' || raw === 'high3d') return raw;
+  } catch {
+    // ignore
+  }
+  return 'classic3d';
+}
+
+function cloneState(state: GameState): GameState {
+  return structuredClone(state);
+}
+
+interface StateSnapshot {
+  roundNumber: number;
+  phase: GameState['phase'];
+  lastDiscardTileId: TileId | null;
+  scoreEventCount: number;
+  pongCounts: [number, number, number, number];
+  humanDrawnId: TileId | null;
+}
+
+export function useMahjongController() {
+  const [gameState, setGameState] = useState<GameState | null>(null);
+  const [speed, setSpeedState] = useState<PlaySpeed>(loadSpeed);
+  const [cameraPreset, setCameraPresetState] =
+    useState<CameraPreset>(loadCameraPreset);
+  const [selectedTileId, setSelectedTileId] = useState<TileId | null>(null);
+  const [isTingSelectMode, setIsTingSelectMode] = useState(false);
+  const [actionToast, setActionToast] = useState<string | null>(null);
+  const [careerStats, setCareerStats] = useState<CareerStats>(loadStats);
+  const [latestEffect, setLatestEffect] = useState<TableEffectEvent | null>(
+    null
+  );
+  const [shakeToken, setShakeToken] = useState<{
+    id: number;
+    intensity: number;
+  } | null>(null);
+  const [seatFloatingDeltas, setSeatFloatingDeltas] = useState<
+    Record<number, FloatingScoreDelta | null>
+  >({});
+
+  const recordedRoundRef = useRef<number>(0);
+  const recordedMatchDoneRef = useRef<boolean>(false);
+  const toastTimerRef = useRef<number | null>(null);
+  const effectSeqRef = useRef<number>(0);
+  const prevSnapshotRef = useRef<StateSnapshot | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setActionToast(msg);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setActionToast(null);
+    }, 2200);
+  }, []);
+
+  const triggerEffect = useCallback(
+    (
+      kind: EffectKind,
+      title: string,
+      subtitle?: string,
+      shakeIntensity = 0
+    ) => {
+      const id = ++effectSeqRef.current;
+      setLatestEffect({ id, kind, title, subtitle });
+      if (shakeIntensity > 0) {
+        setShakeToken({ id, intensity: shakeIntensity });
+      }
+    },
+    []
+  );
+
+  const triggerScoreDeltas = useCallback(
+    (deltas: readonly [number, number, number, number]) => {
+      const id = ++effectSeqRef.current;
+      const next: Record<number, FloatingScoreDelta | null> = {};
+      for (let s = 0; s < 4; s++) {
+        if (deltas[s] !== 0) {
+          next[s] = { id, value: deltas[s]! };
+        }
+      }
+      setSeatFloatingDeltas(next);
+    },
+    []
+  );
+
+  const setSpeed = useCallback((next: PlaySpeed) => {
+    setSpeedState(next);
+    try {
+      localStorage.setItem(SPEED_KEY, next);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const setCameraPreset = useCallback((next: CameraPreset) => {
+    setCameraPresetState(next);
+    try {
+      localStorage.setItem(CAMERA_KEY, next);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const startMatch = useCallback(
+    (targetCircles: 1 | 2 | 4 | null) => {
+      audioManager.playUiClick();
+      const fresh = createMatch({
+        targetCircles,
+        humanSeat: 0,
+        autoStepTing: false,
+      });
+      recordedRoundRef.current = 0;
+      recordedMatchDoneRef.current = false;
+      prevSnapshotRef.current = null;
+      setSelectedTileId(null);
+      setIsTingSelectMode(false);
+      setLatestEffect(null);
+      setSeatFloatingDeltas({});
+      setGameState(fresh);
+      showToast(`开局！${SEAT_PROFILES[fresh.dealerSeat].name} 坐庄`);
+    },
+    [showToast]
+  );
+
+  const exitToLobby = useCallback(() => {
+    audioManager.playUiClick();
+    prevSnapshotRef.current = null;
+    setGameState(null);
+    setSelectedTileId(null);
+    setIsTingSelectMode(false);
+    setActionToast(null);
+    setLatestEffect(null);
+    setSeatFloatingDeltas({});
+  }, []);
+
+  const nextRound = useCallback(() => {
+    audioManager.playUiClick();
+    setLatestEffect(null);
+    setSeatFloatingDeltas({});
+    setGameState((prev) => {
+      if (!prev || prev.phase !== 'round_over') return prev;
+      const next = cloneState(prev);
+      startNextRound(next);
+      return next;
+    });
+    setSelectedTileId(null);
+    setIsTingSelectMode(false);
+  }, []);
+
+  // 监听状态跃迁统一触发音效、离线中文语音、粒子特效与积分跳字（避免 StrictMode 重复触发）
+  useEffect(() => {
+    if (!gameState) {
+      prevSnapshotRef.current = null;
+      return;
+    }
+
+    const prev = prevSnapshotRef.current;
+    const pongCounts: [number, number, number, number] = [
+      gameState.players[0].melds.filter((m) => m.type === 'pong').length,
+      gameState.players[1].melds.filter((m) => m.type === 'pong').length,
+      gameState.players[2].melds.filter((m) => m.type === 'pong').length,
+      gameState.players[3].melds.filter((m) => m.type === 'pong').length,
+    ];
+    const currentSnap: StateSnapshot = {
+      roundNumber: gameState.roundNumber,
+      phase: gameState.phase,
+      lastDiscardTileId: gameState.lastDiscard?.tileId ?? null,
+      scoreEventCount: gameState.scoreEvents.length,
+      pongCounts,
+      humanDrawnId: gameState.players[0].drawnTileId,
+    };
+    prevSnapshotRef.current = currentSnap;
+
+    if (!prev || gameState.roundNumber !== prev.roundNumber) {
+      audioManager.playDealShuffle();
+      return;
+    }
+
+    // 1. 积分事件（杠牌 / 胡牌）
+    let handledActionAudio = false;
+    if (gameState.scoreEvents.length > prev.scoreEventCount) {
+      const newEvents = gameState.scoreEvents.slice(prev.scoreEventCount);
+      const lastEv = newEvents[newEvents.length - 1]!;
+      triggerScoreDeltas(lastEv.deltas);
+
+      if (lastEv.type === 'kong') {
+        handledActionAudio = true;
+        audioManager.playKong(
+          lastEv.subType as 'exposed_kong' | 'concealed_kong' | 'added_kong'
+        );
+        const label =
+          lastEv.subType === 'concealed_kong'
+            ? '暗杠'
+            : lastEv.subType === 'added_kong'
+              ? '补杠'
+              : '明杠';
+        triggerEffect(
+          'kong',
+          label,
+          `${SEAT_PROFILES[lastEv.actorSeat].name} · ${getTileName(lastEv.tileKind)} +${lastEv.deltas[lastEv.actorSeat]}`,
+          1.1
+        );
+      } else if (lastEv.type === 'hu') {
+        handledActionAudio = true;
+        const isSelfDraw = lastEv.subType === 'self_draw';
+        const isRobKong = Boolean(lastEv.isRobKong);
+        audioManager.playHu(isSelfDraw, isRobKong);
+        const title = isRobKong
+          ? '抢杠胡'
+          : isSelfDraw
+            ? '自摸'
+            : '胡了';
+        const kind: EffectKind = isRobKong
+          ? 'rob_kong'
+          : isSelfDraw
+            ? 'self_draw'
+            : 'hu';
+        const baoHint = lastEv.subType === 'discard_bao' ? '一包三 ' : '';
+        triggerEffect(
+          kind,
+          title,
+          `${SEAT_PROFILES[lastEv.actorSeat].name} · ${baoHint}+${lastEv.deltas[lastEv.actorSeat]}`,
+          1.7
+        );
+      }
+    }
+
+    // 2. 荒庄流局
+    if (
+      !handledActionAudio &&
+      prev.phase !== gameState.phase &&
+      (gameState.phase === 'round_over' || gameState.phase === 'match_over') &&
+      gameState.roundResult?.outcome === 'draw'
+    ) {
+      handledActionAudio = true;
+      audioManager.playDrawRound();
+      triggerEffect('draw', '荒庄', '保留杠分，准备下一局', 0.4);
+    }
+
+    // 3. 碰牌事件
+    if (!handledActionAudio) {
+      for (let s = 0; s < 4; s++) {
+        if (pongCounts[s]! > prev.pongCounts[s]!) {
+          handledActionAudio = true;
+          audioManager.playPong();
+          triggerEffect(
+            'pong',
+            '碰！',
+            `${SEAT_PROFILES[s as SeatIndex].name}`,
+            0.7
+          );
+          break;
+        }
+      }
+    }
+
+    // 4. 出牌 / 报听扣牌事件
+    if (
+      !handledActionAudio &&
+      gameState.lastDiscard &&
+      gameState.lastDiscard.tileId !== prev.lastDiscardTileId
+    ) {
+      const d = gameState.lastDiscard;
+      audioManager.playDiscard(d.kind, d.isTingDiscard);
+      if (d.isTingDiscard) {
+        triggerEffect(
+          'ting',
+          '报听',
+          `${SEAT_PROFILES[d.seat].name} · 扣牌锁手`,
+          0.95
+        );
+      }
+      return;
+    }
+
+    // 5. 人类摸牌音效
+    if (
+      !handledActionAudio &&
+      currentSnap.humanDrawnId !== null &&
+      currentSnap.humanDrawnId !== prev.humanDrawnId
+    ) {
+      audioManager.playTileDraw();
+    }
+  }, [gameState, triggerEffect, triggerScoreDeltas]);
+
+  // 记录战绩
+  useEffect(() => {
+    if (!gameState) return;
+    if (
+      (gameState.phase === 'round_over' || gameState.phase === 'match_over') &&
+      gameState.roundResult &&
+      recordedRoundRef.current !== gameState.roundNumber
+    ) {
+      recordedRoundRef.current = gameState.roundNumber;
+      const r = gameState.roundResult;
+      const humanGain = r.totalRoundDeltas[0];
+      const humanKongsInRound = gameState.scoreEvents.filter(
+        (e) => e.type === 'kong' && e.actorSeat === 0
+      ).length;
+
+      setCareerStats((prev) => {
+        let bestPatternLabel = prev.bestPatternLabel;
+        let bestMultiplier = prev.bestMultiplier;
+        if (r.winnerSeat === 0 && r.winEvaluation) {
+          const effMult =
+            r.winEvaluation.multiplier * (r.isSelfDraw ? 2 : 1);
+          if (effMult > bestMultiplier) {
+            bestMultiplier = effMult;
+            bestPatternLabel =
+              r.winEvaluation.patterns
+                .map((p) => PATTERN_LABELS[p].name)
+                .join('·') + (r.isSelfDraw ? '(自摸)' : '');
+          }
+        }
+
+        const next: CareerStats = {
+          totalMatches:
+            gameState.phase === 'match_over' && !recordedMatchDoneRef.current
+              ? prev.totalMatches + 1
+              : prev.totalMatches,
+          totalRounds: prev.totalRounds + 1,
+          humanWins: prev.humanWins + (r.winnerSeat === 0 ? 1 : 0),
+          humanSelfDraws:
+            prev.humanSelfDraws + (r.winnerSeat === 0 && r.isSelfDraw ? 1 : 0),
+          totalKongs: prev.totalKongs + humanKongsInRound,
+          bestSingleWin: Math.max(prev.bestSingleWin, humanGain),
+          bestPatternLabel,
+          bestMultiplier,
+          totalScore: prev.totalScore + humanGain,
+        };
+        if (gameState.phase === 'match_over') {
+          recordedMatchDoneRef.current = true;
+        }
+        saveStats(next);
+        return next;
+      });
+    }
+  }, [gameState]);
+
+  // 自动驱动 AI 出牌、人类报听后自动摸打及 AI 响应
+  useEffect(() => {
+    if (!gameState) return;
+    const delay = SPEED_DELAY_MS[speed];
+    const tingDelay = TING_AUTO_DELAY_MS[speed];
+
+    if (gameState.phase === 'awaiting_turn_action') {
+      const turnSeat = gameState.currentTurnSeat;
+      const turnPlayer = gameState.players[turnSeat]!;
+
+      // 人类玩家已报听时：若无可杠牌则按自然节奏自动打出摸到的牌
+      if (turnPlayer.isHuman) {
+        if (!turnPlayer.isTing) return;
+        const legal = getLegalTurnActions(gameState, 0);
+        if (
+          legal.canConcealedKongKinds.length > 0 ||
+          legal.canAddedKongKinds.length > 0
+        ) {
+          return;
+        }
+        const timer = window.setTimeout(() => {
+          setGameState((prev) => {
+            if (
+              !prev ||
+              prev.phase !== 'awaiting_turn_action' ||
+              prev.currentTurnSeat !== 0 ||
+              !prev.players[0].isTing
+            ) {
+              return prev;
+            }
+            const next = cloneState(prev);
+            applyTurnAction(next, 0, { type: 'ting_auto_pass' });
+            return next;
+          });
+        }, tingDelay);
+        return () => window.clearTimeout(timer);
+      }
+
+      const aiDelay = turnPlayer.isTing ? tingDelay : delay;
+      const timer = window.setTimeout(() => {
+        setGameState((prev) => {
+          if (
+            !prev ||
+            prev.phase !== 'awaiting_turn_action' ||
+            prev.players[prev.currentTurnSeat]!.isHuman
+          ) {
+            return prev;
+          }
+          const next = cloneState(prev);
+          const seat = next.currentTurnSeat;
+          const action = chooseAiTurnAction(next, seat);
+          const actorName = SEAT_PROFILES[seat].name;
+          if (action.type === 'discard') {
+            const tileName = getTileName(tileKindOf(action.tileId));
+            showToast(
+              action.declareTing
+                ? `${actorName} 扣牌报听！`
+                : `${actorName} 打出 ${tileName}`
+            );
+          } else if (
+            action.type === 'ting_auto_pass' &&
+            next.players[seat]!.drawnTileId !== null
+          ) {
+            const tileName = getTileName(
+              tileKindOf(next.players[seat]!.drawnTileId!)
+            );
+            showToast(`${actorName} 打出 ${tileName}`);
+          } else if (action.type === 'concealed_kong') {
+            showToast(`${actorName} 暗杠 ${getTileName(action.kind)}`);
+          } else if (action.type === 'added_kong') {
+            showToast(`${actorName} 补杠 ${getTileName(action.kind)}`);
+          }
+          applyTurnAction(next, seat, action);
+          return next;
+        });
+      }, aiDelay);
+      return () => window.clearTimeout(timer);
+    }
+
+    if (gameState.phase === 'awaiting_claim' && gameState.pendingClaim) {
+      const pending = gameState.pendingClaim;
+      const aiPendingSeats = pending.eligibleSeats.filter(
+        (s) => !gameState.players[s]!.isHuman && pending.decisions[s] === undefined
+      );
+      if (aiPendingSeats.length === 0) return;
+
+      const humanWaiting =
+        pending.eligibleSeats.includes(0) && pending.decisions[0] === undefined;
+      const timer = window.setTimeout(
+        () => {
+          setGameState((prev) => {
+            if (!prev || prev.phase !== 'awaiting_claim' || !prev.pendingClaim) {
+              return prev;
+            }
+            const next = cloneState(prev);
+            const p = next.pendingClaim!;
+            for (const s of p.eligibleSeats) {
+              if (!next.players[s]!.isHuman && p.decisions[s] === undefined) {
+                const dec = chooseAiClaimAction(next, s);
+                if (dec.type === 'hu') {
+                  showToast(`${SEAT_PROFILES[s].name} 胡牌！`);
+                } else if (dec.type === 'exposed_kong') {
+                  showToast(`${SEAT_PROFILES[s].name} 明杠 ${getTileName(p.kind)}`);
+                } else if (dec.type === 'pong') {
+                  showToast(`${SEAT_PROFILES[s].name} 碰 ${getTileName(p.kind)}`);
+                }
+                submitClaimDecision(next, s, dec);
+                if (next.phase !== 'awaiting_claim') break;
+              }
+            }
+            return next;
+          });
+        },
+        humanWaiting ? 50 : delay
+      );
+      return () => window.clearTimeout(timer);
+    }
+
+    if (gameState.phase === 'awaiting_rob_kong' && gameState.pendingRobKong) {
+      const pending = gameState.pendingRobKong;
+      const aiSeats = pending.eligibleSeats.filter(
+        (s) => !gameState.players[s]!.isHuman && pending.decisions[s] === undefined
+      );
+      if (aiSeats.length === 0) return;
+
+      const humanWaiting =
+        pending.eligibleSeats.includes(0) && pending.decisions[0] === undefined;
+      const timer = window.setTimeout(
+        () => {
+          setGameState((prev) => {
+            if (!prev || prev.phase !== 'awaiting_rob_kong' || !prev.pendingRobKong) {
+              return prev;
+            }
+            const next = cloneState(prev);
+            const p = next.pendingRobKong!;
+            for (const s of p.eligibleSeats) {
+              if (!next.players[s]!.isHuman && p.decisions[s] === undefined) {
+                showToast(`${SEAT_PROFILES[s].name} 抢杠胡！`);
+                submitClaimDecision(next, s, { type: 'hu' });
+                if (next.phase !== 'awaiting_rob_kong') break;
+              }
+            }
+            return next;
+          });
+        },
+        humanWaiting ? 50 : delay
+      );
+      return () => window.clearTimeout(timer);
+    }
+  }, [gameState, speed, showToast]);
+
+  const executeHumanTurnAction = useCallback(
+    (action: TurnAction) => {
+      setGameState((prev) => {
+        if (!prev || prev.phase !== 'awaiting_turn_action' || prev.currentTurnSeat !== 0) {
+          return prev;
+        }
+        const next = cloneState(prev);
+        if (action.type === 'discard' && action.declareTing) {
+          showToast('你 扣牌报听！');
+        } else if (action.type === 'concealed_kong') {
+          showToast(`你 暗杠 ${getTileName(action.kind)}`);
+        } else if (action.type === 'added_kong') {
+          showToast(`你 补杠 ${getTileName(action.kind)}`);
+        }
+        applyTurnAction(next, 0, action);
+        return next;
+      });
+      setSelectedTileId(null);
+      setIsTingSelectMode(false);
+    },
+    [showToast]
+  );
+
+  const executeHumanClaim = useCallback(
+    (decision: ClaimDecision) => {
+      if (decision.type === 'pass') {
+        audioManager.playUiClick();
+      }
+      setGameState((prev) => {
+        if (!prev) return prev;
+        if (prev.phase !== 'awaiting_claim' && prev.phase !== 'awaiting_rob_kong') {
+          return prev;
+        }
+        const next = cloneState(prev);
+        if (decision.type === 'hu') {
+          showToast(prev.phase === 'awaiting_rob_kong' ? '抢杠胡！' : '胡牌！');
+        } else if (decision.type === 'exposed_kong' && next.pendingClaim) {
+          showToast(`你 明杠 ${getTileName(next.pendingClaim.kind)}`);
+        } else if (decision.type === 'pong' && next.pendingClaim) {
+          showToast(`你 碰 ${getTileName(next.pendingClaim.kind)}`);
+        }
+        submitClaimDecision(next, 0, decision);
+        return next;
+      });
+    },
+    [showToast]
+  );
+
+  const humanLegalActions: LegalTurnActions | null =
+    gameState && gameState.phase === 'awaiting_turn_action' && gameState.currentTurnSeat === 0
+      ? getLegalTurnActions(gameState, 0)
+      : null;
+
+  const remainingCounts: number[] = gameState
+    ? getRemainingTileCountsForSeat(gameState, 0)
+    : new Array<number>(34).fill(4);
+
+  const humanClaimOptions: ClaimDecision['type'][] = (() => {
+    if (!gameState) return [];
+    if (
+      gameState.phase === 'awaiting_claim' &&
+      gameState.pendingClaim &&
+      gameState.pendingClaim.eligibleSeats.includes(0) &&
+      gameState.pendingClaim.decisions[0] === undefined
+    ) {
+      return gameState.pendingClaim.optionsBySeat[0] ?? [];
+    }
+    if (
+      gameState.phase === 'awaiting_rob_kong' &&
+      gameState.pendingRobKong &&
+      gameState.pendingRobKong.eligibleSeats.includes(0) &&
+      gameState.pendingRobKong.decisions[0] === undefined
+    ) {
+      return ['hu', 'pass'];
+    }
+    return [];
+  })();
+
+  const handleHumanTileClick = useCallback(
+    (tileId: TileId) => {
+      if (!gameState || !humanLegalActions) return;
+      const human = gameState.players[0];
+      if (human.isTing) return;
+
+      const kind = tileKindOf(tileId);
+
+      if (isTingSelectMode) {
+        const isTingCandidate = humanLegalActions.tingDiscardOptions.some(
+          (o) => o.discardKind === kind
+        );
+        if (!isTingCandidate) return;
+
+        if (selectedTileId === tileId) {
+          executeHumanTurnAction({ type: 'discard', tileId, declareTing: true });
+        } else {
+          audioManager.playTileSelect();
+          setSelectedTileId(tileId);
+        }
+        return;
+      }
+
+      if (selectedTileId === tileId) {
+        executeHumanTurnAction({ type: 'discard', tileId, declareTing: false });
+      } else {
+        audioManager.playTileSelect();
+        setSelectedTileId(tileId);
+      }
+    },
+    [gameState, humanLegalActions, isTingSelectMode, selectedTileId, executeHumanTurnAction]
+  );
+
+  const handleHumanTileSwipe = useCallback(
+    (tileId: TileId) => {
+      if (!gameState || !humanLegalActions) return;
+      const human = gameState.players[0];
+      if (human.isTing) return;
+      const kind = tileKindOf(tileId);
+
+      if (isTingSelectMode) {
+        const isTingCandidate = humanLegalActions.tingDiscardOptions.some(
+          (o) => o.discardKind === kind
+        );
+        if (isTingCandidate) {
+          executeHumanTurnAction({ type: 'discard', tileId, declareTing: true });
+        }
+        return;
+      }
+
+      executeHumanTurnAction({ type: 'discard', tileId, declareTing: false });
+    },
+    [gameState, humanLegalActions, isTingSelectMode, executeHumanTurnAction]
+  );
+
+  const selectedTingOption = (() => {
+    if (!humanLegalActions || selectedTileId === null) return null;
+    const kind = tileKindOf(selectedTileId);
+    return (
+      humanLegalActions.tingDiscardOptions.find((o) => o.discardKind === kind) ??
+      null
+    );
+  })();
+
+  const confirmTingSelection = useCallback(() => {
+    if (selectedTileId === null || !selectedTingOption) return;
+    executeHumanTurnAction({
+      type: 'discard',
+      tileId: selectedTileId,
+      declareTing: true,
+    });
+  }, [selectedTileId, selectedTingOption, executeHumanTurnAction]);
+
+  const resetCareerStats = useCallback(() => {
+    audioManager.playUiClick();
+    setCareerStats(DEFAULT_STATS);
+    saveStats(DEFAULT_STATS);
+  }, []);
+
+  return {
+    gameState,
+    speed,
+    setSpeed,
+    cameraPreset,
+    setCameraPreset,
+    selectedTileId,
+    setSelectedTileId,
+    isTingSelectMode,
+    setIsTingSelectMode,
+    actionToast,
+    latestEffect,
+    shakeToken,
+    seatFloatingDeltas,
+    careerStats,
+    resetCareerStats,
+    startMatch,
+    exitToLobby,
+    nextRound,
+    humanLegalActions,
+    humanClaimOptions,
+    remainingCounts,
+    selectedTingOption,
+    handleHumanTileClick,
+    handleHumanTileSwipe,
+    confirmTingSelection,
+    executeHumanTurnAction,
+    executeHumanClaim,
+  };
+}
+
+export type MahjongController = ReturnType<typeof useMahjongController>;
+export type { SeatIndex, TileKind };
