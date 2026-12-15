@@ -311,10 +311,12 @@ export function evaluateWin(
 
 /**
  * 分析当前 13 张等效手牌（手牌 + 副露面子数*3 = 13）的听牌情况
+ * 若传入 visibleRemaining，则要求至少有一张 >= 6 点的听口在桌面可见视角仍有余张（> 0）才允许报听。
  */
 export function getTingAnalysis(
   counts13: readonly number[],
-  melds: readonly Meld[]
+  melds: readonly Meld[],
+  visibleRemaining?: readonly number[]
 ): TingAnalysis {
   const structuralWaits: TileKind[] = [];
   const selfDrawWaits: TileKind[] = [];
@@ -340,11 +342,15 @@ export function getTingAnalysis(
     work[kind]! -= 1;
   }
 
+  const canDeclareTing = visibleRemaining
+    ? discardWaits.some((kind) => (visibleRemaining[kind] ?? 0) > 0)
+    : discardWaits.length > 0;
+
   return {
     structuralWaits,
     selfDrawWaits,
     discardWaits,
-    canDeclareTing: discardWaits.length > 0,
+    canDeclareTing,
   };
 }
 
@@ -353,7 +359,8 @@ export function getTingAnalysis(
  */
 export function getTingDiscardOptions(
   counts14: readonly number[],
-  melds: readonly Meld[]
+  melds: readonly Meld[],
+  visibleRemaining?: readonly number[]
 ): TingDiscardOption[] {
   const options: TingDiscardOption[] = [];
   const work = cloneCounts(counts14);
@@ -361,7 +368,7 @@ export function getTingDiscardOptions(
   for (let kind = 0; kind < TOTAL_TILE_KINDS; kind++) {
     if ((work[kind] ?? 0) <= 0) continue;
     work[kind]! -= 1;
-    const analysis = getTingAnalysis(work, melds);
+    const analysis = getTingAnalysis(work, melds, visibleRemaining);
     if (analysis.canDeclareTing) {
       options.push({
         discardKind: kind,
@@ -396,8 +403,9 @@ export function canKongAfterTing(params: {
   kongType: Extract<MeldType, 'exposed_kong' | 'concealed_kong' | 'added_kong'>;
   kongKind: TileKind;
   drawnKind?: TileKind;
+  visibleRemaining?: readonly number[];
 }): KongAfterTingCheckResult {
-  const { counts, melds, oldAnalysis, kongType, kongKind, drawnKind } = params;
+  const { counts, melds, oldAnalysis, kongType, kongKind, drawnKind, visibleRemaining } = params;
   const newCounts = cloneCounts(counts);
   const newMelds = melds.map((m) => ({ ...m, tileIds: [...m.tileIds] }));
 
@@ -439,7 +447,7 @@ export function canKongAfterTing(params: {
     };
   }
 
-  const nextAnalysis = getTingAnalysis(newCounts, newMelds);
+  const nextAnalysis = getTingAnalysis(newCounts, newMelds, visibleRemaining);
   if (!nextAnalysis.canDeclareTing || nextAnalysis.structuralWaits.length === 0) {
     return { allowed: false };
   }

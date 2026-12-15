@@ -51,7 +51,9 @@ export function RoundResultModal({
           {result.winEvaluation && (
             <div className="text-right">
               <div className="text-xs sm:text-sm font-black text-amber-300">
-                总倍数 ×{result.winEvaluation.multiplier}
+                {result.scoringMode === 'additive'
+                  ? `加点模式 +${result.additiveBonusPoints}`
+                  : `总倍数 ×${result.winEvaluation.multiplier}`}
                 {result.isSelfDraw ? ' ×2(自摸)' : ''}
               </div>
               <div className="text-[11px] text-emerald-200">
@@ -69,12 +71,24 @@ export function RoundResultModal({
               <div className="flex flex-wrap items-center gap-1.5">
                 {result.winEvaluation.patterns.map((p) => {
                   const info = PATTERN_LABELS[p];
+                  const bonuses = gameState.config.rules.additiveBonuses;
+                  let badgeSuffix = info.mult;
+                  if (result.scoringMode === 'additive') {
+                    if (p === 'ping_hu') badgeSuffix = '+0';
+                    else if (p === 'seven_pairs') badgeSuffix = `+${bonuses.sevenPairs}`;
+                    else if (p === 'pure_straight') badgeSuffix = `+${bonuses.pureStraight}`;
+                    else if (p === 'pure_suit') badgeSuffix = `+${bonuses.pureSuit}`;
+                    else if (p === 'luxury_seven_pairs') badgeSuffix = `+${bonuses.luxurySevenPairs}`;
+                    else if (p === 'double_luxury_seven_pairs') badgeSuffix = `+${bonuses.luxurySevenPairs * 2}`;
+                    else if (p === 'triple_luxury_seven_pairs') badgeSuffix = `+${bonuses.luxurySevenPairs * 3}`;
+                    else if (p === 'thirteen_orphans') badgeSuffix = `+${bonuses.thirteenOrphans}`;
+                  }
                   return (
                     <span
                       key={p}
                       className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/50 text-[11px] font-bold text-amber-200"
                     >
-                      {info.name} {info.mult}
+                      {info.name} {badgeSuffix}
                     </span>
                   );
                 })}

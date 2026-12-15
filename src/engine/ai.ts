@@ -20,6 +20,67 @@ import type {
   TurnAction,
 } from './types.ts';
 
+export type AiPersonalityId = 'balanced' | 'conservative' | 'big_hand' | 'aggressive';
+
+export interface AiPersonalityProfile {
+  id: AiPersonalityId;
+  label: string;
+  description: string;
+  /** 防守危险牌惩罚倍率（越高越怕点炮一包三） */
+  dangerScale: number;
+  /** 清一色保留同花色加成 */
+  suitRetentionBonus: number;
+  /** 七对子保留对子加成 */
+  pairRetentionBonus: number;
+  /** 碰牌倾向加成（>0 更敢在平向听/进听时积极碰牌） */
+  pongAggression: number;
+  /** 开杠积极度 */
+  kongAggression: number;
+}
+
+export const AI_SEAT_PERSONALITIES: Record<SeatIndex, AiPersonalityProfile> = {
+  0: {
+    id: 'balanced',
+    label: '主家本人',
+    description: '由玩家亲自掌控牌局节奏',
+    dangerScale: 1.0,
+    suitRetentionBonus: 18,
+    pairRetentionBonus: 10,
+    pongAggression: 0,
+    kongAggression: 0,
+  },
+  1: {
+    id: 'conservative',
+    label: '稳健守听',
+    description: '注重防炮安全张，逆风不轻易冒险开杠',
+    dangerScale: 1.45,
+    suitRetentionBonus: 14,
+    pairRetentionBonus: 8,
+    pongAggression: -1,
+    kongAggression: -1,
+  },
+  2: {
+    id: 'big_hand',
+    label: '偏爱清七',
+    description: '擅长做清一色与七小对大牌型',
+    dangerScale: 1.05,
+    suitRetentionBonus: 36,
+    pairRetentionBonus: 26,
+    pongAggression: -1,
+    kongAggression: 0,
+  },
+  3: {
+    id: 'aggressive',
+    label: '凌厉快听',
+    description: '敢碰敢杠抢先报听，压迫感十足',
+    dangerScale: 0.78,
+    suitRetentionBonus: 12,
+    pairRetentionBonus: 6,
+    pongAggression: 1,
+    kongAggression: 1,
+  },
+};
+
 const suitMeldCache = new Map<number, Array<[number, number]>>();
 
 /**
@@ -253,17 +314,20 @@ export function chooseAiTurnAction(
     return { type: 'discard', tileId, declareTing: true };
   }
 
+  const personality = AI_SEAT_PERSONALITIES[seat];
   const counts = countTiles(player.hand);
   const currentShanten = estimateShanten(counts, player.melds.length);
   const anyOpponentTing = state.players.some(
     (p) => p.seat !== seat && p.isTing
   );
 
-  // 2. 考虑补杠（仅在安全或收益明显时）
+  // 2. 考虑补杠（稳健型有报听对手时更谨慎）
   if (legal.canAddedKongKinds.length > 0) {
-    const safeAdded = legal.canAddedKongKinds.find(
-      (k) => !anyOpponentTing || getTilePoints(k) < 6
-    );
+    const safeAdded = legal.canAddedKongKinds.find((k) => {
+      if (!anyOpponentTing) return true;
+      if (personality.kongAggression > 0) return true;
+      return getTilePoints(k) < 6;
+    });
     if (safeAdded !== undefined) {
       return { type: 'added_kong', kind: safeAdded };
     }
@@ -284,13 +348,15 @@ export function chooseAiTurnAction(
   let bestTileId = legal.canDiscardTileIds[0]!;
   let bestUtility = -Infinity;
 
-  // 清一色潜力估算
+  // 清一色与七对子潜力估算
   const suitCounts = [0, 0, 0, 0];
+  let pairCount = 0;
   for (let k = 0; k < TOTAL_TILE_KINDS; k++) {
     const c = counts[k] ?? 0;
     if (c === 0) continue;
     const s = k < 9 ? 0 : k < 18 ? 1 : k < 27 ? 2 : 3;
     suitCounts[s]! += c;
+    if (c >= 2) pairCount++;
   }
 
   for (const tileId of legal.canDiscardTileIds) {
@@ -298,6 +364,7 @@ export function chooseAiTurnAction(
     if (seenKinds.has(kind)) continue;
     seenKinds.add(kind);
 
+    const beforeKindCount = counts[kind] ?? 0;
     counts[kind]! -= 1;
     const shanten13 = estimateShanten(counts, player.melds.length);
 
@@ -337,14 +404,19 @@ export function chooseAiTurnAction(
     // 若场上有已报听玩家且自己未报听，规避 >=6 点生张（防一包三）
     if (anyOpponentTing && pts >= 6) {
       const rem = remaining[kind] ?? 0;
-      if (rem >= 3) utility -= 45;
-      else if (rem === 2) utility -= 20;
+      if (rem >= 3) utility -= Math.round(45 * personality.dangerScale);
+      else if (rem === 2) utility -= Math.round(20 * personality.dangerScale);
     }
 
     // 保留清一色倾向
     const s = kind < 9 ? 0 : kind < 18 ? 1 : kind < 27 ? 2 : 3;
     if (s < 3 && (suitCounts[s] ?? 0) >= 8) {
-      utility -= 18;
+      utility -= personality.suitRetentionBonus;
+    }
+
+    // 保留七对子对子倾向（无副露且已有 >=4 对）
+    if (player.melds.length === 0 && pairCount >= 4 && beforeKindCount === 2) {
+      utility -= personality.pairRetentionBonus;
     }
 
     counts[kind]! += 1;
@@ -377,6 +449,7 @@ export function chooseAiClaimAction(
   }
 
   const player = state.players[seat]!;
+  const personality = AI_SEAT_PERSONALITIES[seat];
   // 2. 明杠（若已报听则已通过子集约束校验；未报听仅在不显著恶化向听时杠）
   if (opts.includes('exposed_kong')) {
     if (player.isTing) {
@@ -387,7 +460,8 @@ export function chooseAiClaimAction(
     const afterCounts = counts.slice();
     afterCounts[pending.kind] = Math.max(0, (afterCounts[pending.kind] ?? 0) - 3);
     const after = estimateShanten(afterCounts, player.melds.length + 1);
-    if (after <= before + 1) {
+    const maxAllowedDelta = personality.kongAggression < 0 ? 0 : 1;
+    if (after <= before + maxAllowedDelta) {
       return { type: 'exposed_kong' };
     }
   }
@@ -399,23 +473,33 @@ export function chooseAiClaimAction(
     const afterCounts = counts.slice();
     afterCounts[pending.kind]! -= 2;
     const after = estimateShanten(afterCounts, player.melds.length + 1);
+    const remaining = getRemainingTileCountsForSeat(state, seat);
 
-    // 碰牌后若能直接报听，或向听数严格降低，则碰
+    // 碰牌后若能直接报听，或向听数严格降低，或激进型遇到 >=6 点成刻不退步向听时可碰
     const canTingDirectly = (() => {
       for (let k = 0; k < TOTAL_TILE_KINDS; k++) {
         if ((afterCounts[k] ?? 0) <= 0) continue;
         afterCounts[k]! -= 1;
-        const ok = getTingAnalysis(afterCounts, [
-          ...player.melds,
-          { type: 'pong', kind: pending.kind, tileIds: [], fromSeat: pending.discarderSeat },
-        ]).canDeclareTing;
+        const ok = getTingAnalysis(
+          afterCounts,
+          [
+            ...player.melds,
+            { type: 'pong', kind: pending.kind, tileIds: [], fromSeat: pending.discarderSeat },
+          ],
+          remaining
+        ).canDeclareTing;
         afterCounts[k]! += 1;
         if (ok) return true;
       }
       return false;
     })();
 
-    if (canTingDirectly || after < before) {
+    const aggressiveHighPong =
+      personality.pongAggression > 0 &&
+      getTilePoints(pending.kind) >= 6 &&
+      after <= before;
+
+    if (canTingDirectly || after < before || aggressiveHighPong) {
       return { type: 'pong' };
     }
   }

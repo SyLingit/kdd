@@ -3,6 +3,7 @@ import {
   applyTurnAction,
   createMatch,
   getLegalTurnActions,
+  getRemainingTileCountsForSeat,
   getReservedWallCount,
   startNextRound,
   submitClaimDecision,
@@ -696,5 +697,213 @@ describe('对局状态机核心规则验证', () => {
     expect(state.roundResult?.winnerSeat).toBe(0);
     expect(state.roundResult?.isSelfDraw).toBe(true);
     expect(state.roundResult?.winTile).toBe(S(7));
+  });
+
+  it('2.0 关闭庄家连庄（allowDealerStreak: false）：庄胡或荒庄无杠也固定每局轮庄，1圈严格4局', () => {
+    const state = createMatch({
+      targetCircles: 1,
+      seed: 2026,
+      humanSeat: null,
+      rules: { allowDealerStreak: false },
+    });
+    expect(state.dealerRotations).toBe(0);
+
+    for (let round = 1; round <= 4; round++) {
+      const startDealer = state.dealerSeat;
+      // 置空成牌墙<=14 直接制造“荒庄无杠”
+      state.wall = state.wall.slice(0, 14);
+      state.roundHadKong = false;
+      const dId = state.players[startDealer]!.hand[0]!;
+      applyTurnAction(state, startDealer, { type: 'discard', tileId: dId });
+      while (state.phase === 'awaiting_claim' && state.pendingClaim) {
+        for (const es of state.pendingClaim.eligibleSeats) {
+          if (!state.pendingClaim.decisions[es]) {
+            submitClaimDecision(state, es, { type: 'pass' });
+          }
+        }
+      }
+      expect(state.roundResult?.outcome).toBe('draw');
+      expect(state.roundResult?.dealerRotated).toBe(true);
+      expect(state.dealerRotations).toBe(round);
+      expect(state.dealerSeat).toBe((startDealer + 1) % 4);
+
+      if (round < 4) {
+        expect(state.phase).toBe('round_over');
+        startNextRound(state);
+      } else {
+        expect(state.phase).toBe('match_over');
+        expect(state.roundResult?.matchFinishedAfterRound).toBe(true);
+      }
+    }
+  });
+
+  it('2.0 听前点杠包杠 + 持久初始积分：未听点杠一人包，后若未报听点炮一包三则包杠改由炮家赔', () => {
+    const state = setupCustomRound({
+      dealerSeat: 0,
+      hands: [
+        // 座位0（未报听）打出 W(4) 给座位1明杠
+        [W(1), W(2), W(3), P(1), P(2), P(3), S(1), S(2), S(3), SOUTH, SOUTH, WEST, NORTH, W(4)],
+        // 座位1 持有3张 W(4)
+        [W(4), W(4), W(4), W(7), W(8), P(4), P(5), P(6), S(4), S(5), S(6), WEST, WEST],
+        // 座位2 已听 S(7)
+        [P(7), P(8), P(9), S(4), S(5), S(6), EAST, EAST, EAST, ZHONG, ZHONG, ZHONG, S(7)],
+        // 座位3（未报听）等会打出 S(7) 点炮一包三
+        [W(7), W(8), W(9), P(1), P(2), P(3), S(8), S(9), BAI, BAI, NORTH, NORTH, S(7)],
+      ],
+      wallTailToHead: [EAST, NORTH],
+    });
+    state.config.rules.baoExposedKongBeforeTing = true;
+    state.players[0]!.score = 200;
+    state.players[1]!.score = 350;
+    state.players[2]!.score = 120;
+    state.players[3]!.score = -40;
+    const initialSum = 200 + 350 + 120 - 40;
+
+    state.players[2]!.isTing = true;
+    state.players[2]!.tingAnalysis = {
+      structuralWaits: [S(7)],
+      selfDrawWaits: [S(7)],
+      discardWaits: [S(7)],
+      canDeclareTing: true,
+    };
+
+    // 1. 座位0（未报听）打出 W(4) -> 座位1明杠 -> 座位0一人独担 -12，其余两家 0
+    const w4Id = state.players[0]!.hand.find((id) => tileKindOf(id) === W(4))!;
+    applyTurnAction(state, 0, { type: 'discard', tileId: w4Id });
+    expect(state.phase).toBe('awaiting_claim');
+    submitClaimDecision(state, 1, { type: 'exposed_kong' });
+
+    expect(state.players.map((p) => p.score)).toEqual([188, 362, 120, -40]);
+    expect(state.players.reduce((a, p) => a + p.score, 0)).toBe(initialSum);
+
+    // 座位1打一张安全牌 NORTH，座位2摸走 EAST 自动打 EAST，轮到座位3摸 NORTH 后打 S(7) 点炮一包三
+    const northFrom1 = state.players[1]!.drawnTileId!;
+    applyTurnAction(state, 1, { type: 'discard', tileId: northFrom1 });
+    while (state.phase === 'awaiting_claim' && state.pendingClaim) {
+      for (const es of state.pendingClaim.eligibleSeats) {
+        if (!state.pendingClaim.decisions[es]) {
+          submitClaimDecision(state, es, { type: 'pass' });
+        }
+      }
+    }
+    // 座位2是人类/isHuman=true不会在autoStep自动过? 这里若停在座位2则帮点 ting_auto_pass
+    if (state.phase === 'awaiting_turn_action' && state.currentTurnSeat === 2) {
+      applyTurnAction(state, 2, { type: 'ting_auto_pass' });
+      while (state.pendingClaim !== null) {
+        for (const es of state.pendingClaim.eligibleSeats) {
+          if (!state.pendingClaim.decisions[es]) {
+            submitClaimDecision(state, es, { type: 'pass' });
+          }
+        }
+      }
+    }
+
+    expect(state.currentTurnSeat).toBe(3);
+    const s7From3 = state.players[3]!.hand.find((id) => tileKindOf(id) === S(7))!;
+    applyTurnAction(state, 3, { type: 'discard', tileId: s7From3 });
+    expect(state.phase).toBe('awaiting_claim');
+    submitClaimDecision(state, 2, { type: 'hu' });
+
+    expect(state.phase).toBe('round_over');
+    // 座位3未报听点炮一包三：座位0之前包的 -12 全额退回，改由座位3包赔给座位1（+12）
+    expect(state.roundResult?.kongDeltas).toEqual([0, 12, 0, -12]);
+    // 座位2闲家胡 7条，庄在座位0：庄12 + 闲1(7) + 闲3(7) = 26，由座位3全包
+    expect(state.roundResult?.huDeltas).toEqual([0, 0, 26, -26]);
+    expect(state.roundResult?.totalRoundDeltas).toEqual([0, 12, 26, -38]);
+    expect(state.players.map((p) => p.score)).toEqual([200, 362, 146, -78]);
+    expect(state.players.reduce((a, p) => a + p.score, 0)).toBe(initialSum);
+  });
+
+  it('可见余0禁止报听、他家暗杠视为未知余4仍可报听、claimed弃牌不重复扣减余张', () => {
+    // 场景1：听 3万/6万，场上6万已明杠4张（余0）-> 不可扣白板报听
+    const stateExposed = createMatch({ targetCircles: 1, seed: 801, humanSeat: 0 });
+    const used1 = new Set<TileId>();
+    const p0Exposed = stateExposed.players[0]!;
+    p0Exposed.hand = pickIds(
+      [W(1), W(2), W(3), W(4), W(5), P(1), P(2), P(3), S(1), S(2), S(3), SOUTH, SOUTH, BAI],
+      used1
+    );
+    p0Exposed.drawnTileId = p0Exposed.hand[13]!;
+    p0Exposed.melds = [];
+    stateExposed.players[1]!.melds = [
+      {
+        type: 'exposed_kong',
+        kind: W(6),
+        tileIds: pickIds([W(6), W(6), W(6), W(6)], used1),
+        fromSeat: 2,
+      },
+    ];
+    stateExposed.players[2]!.discards.push({
+      tileId: stateExposed.players[1]!.melds[0]!.tileIds[3]!,
+      kind: W(6),
+      isTingDiscard: false,
+      claimed: true,
+    });
+    stateExposed.currentTurnSeat = 0;
+    stateExposed.phase = 'awaiting_turn_action';
+
+    expect(getRemainingTileCountsForSeat(stateExposed, 0)[W(6)]).toBe(0);
+    const legal1 = getLegalTurnActions(stateExposed, 0);
+    expect(legal1.tingDiscardOptions.some((o) => o.discardKind === BAI)).toBe(false);
+    const baiId1 = p0Exposed.hand[13]!;
+    expect(() =>
+      applyTurnAction(stateExposed, 0, { type: 'discard', tileId: baiId1, declareTing: true })
+    ).toThrow();
+
+    // 场景2：同样听 3万/6万，他家暗杠 6万 -> 己方视角仍显示 6万 余4，可以正常报听
+    const stateConcealed = createMatch({ targetCircles: 1, seed: 802, humanSeat: 0 });
+    const used2 = new Set<TileId>();
+    const p0Concealed = stateConcealed.players[0]!;
+    p0Concealed.hand = pickIds(
+      [W(1), W(2), W(3), W(4), W(5), P(1), P(2), P(3), S(1), S(2), S(3), SOUTH, SOUTH, BAI],
+      used2
+    );
+    p0Concealed.drawnTileId = p0Concealed.hand[13]!;
+    p0Concealed.melds = [];
+    stateConcealed.players[1]!.melds = [
+      {
+        type: 'concealed_kong',
+        kind: W(6),
+        tileIds: pickIds([W(6), W(6), W(6), W(6)], used2),
+        fromSeat: null,
+      },
+    ];
+    stateConcealed.currentTurnSeat = 0;
+    stateConcealed.phase = 'awaiting_turn_action';
+
+    expect(getRemainingTileCountsForSeat(stateConcealed, 0)[W(6)]).toBe(4);
+    const legal2 = getLegalTurnActions(stateConcealed, 0);
+    expect(legal2.tingDiscardOptions.some((o) => o.discardKind === BAI)).toBe(true);
+    const baiId2 = p0Concealed.hand[13]!;
+    applyTurnAction(stateConcealed, 0, { type: 'discard', tileId: baiId2, declareTing: true });
+    expect(p0Concealed.isTing).toBe(true);
+    expect(p0Concealed.tingAnalysis?.discardWaits).toContain(W(6));
+
+    // 场景3：claimed=true 的弃牌已被碰牌副露计入 3 张，不能重复扣减成余 0
+    const statePong = createMatch({ targetCircles: 1, seed: 803, humanSeat: 0 });
+    const used3 = new Set<TileId>();
+    statePong.players[0]!.hand = pickIds(
+      [W(1), W(2), W(3), P(1), P(2), P(3), S(1), S(2), S(3), SOUTH, SOUTH, WEST, NORTH],
+      used3
+    );
+    statePong.players[0]!.melds = [];
+    const pongIds = pickIds([W(6), W(6), W(6)], used3);
+    statePong.players[1]!.melds = [
+      {
+        type: 'pong',
+        kind: W(6),
+        tileIds: pongIds,
+        fromSeat: 2,
+      },
+    ];
+    statePong.players[2]!.discards = [
+      {
+        tileId: pongIds[2]!,
+        kind: W(6),
+        isTingDiscard: false,
+        claimed: true,
+      },
+    ];
+    expect(getRemainingTileCountsForSeat(statePong, 0)[W(6)]).toBe(1);
   });
 });

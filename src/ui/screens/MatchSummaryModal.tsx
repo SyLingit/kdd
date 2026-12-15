@@ -14,12 +14,15 @@ export function MatchSummaryModal({
 }: MatchSummaryModalProps) {
   const ranked = [...gameState.players]
     .map((p) => {
-      const wins = gameState.roundHistory.filter(
-        (r) => r.winnerSeat === p.seat
-      ).length;
-      return { player: p, wins };
+      const s = p.seat as SeatIndex;
+      const wins = gameState.roundHistory.filter((r) => r.winnerSeat === s).length;
+      const matchNet = gameState.roundHistory.reduce(
+        (acc, r) => acc + (r.totalRoundDeltas[s] ?? 0),
+        0
+      );
+      return { player: p, wins, matchNet };
     })
-    .sort((a, b) => b.player.score - a.player.score);
+    .sort((a, b) => b.matchNet - a.matchNet);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3">
@@ -68,23 +71,31 @@ export function MatchSummaryModal({
                         [{WIND_LABELS[item.player.wind]}]
                       </span>
                     </div>
-                    <div className="text-[10px] text-emerald-200/75 leading-tight">
-                      胡牌 {item.wins} 局
+                    <div className="text-[10px] text-emerald-200/75 leading-tight tabular-nums">
+                      胡牌 {item.wins} 局 · 账户余额{' '}
+                      <span
+                        className={
+                          item.player.score < 0 ? 'text-rose-300' : 'text-amber-200'
+                        }
+                      >
+                        {item.player.score}
+                      </span>
                     </div>
                   </div>
                 </div>
-                <div
-                  className={`text-base sm:text-lg font-black tabular-nums ${
-                    item.player.score > 0
-                      ? 'text-amber-300'
-                      : item.player.score < 0
-                        ? 'text-rose-300'
-                        : 'text-emerald-100'
-                  }`}
-                >
-                  {item.player.score > 0
-                    ? `+${item.player.score}`
-                    : item.player.score}
+                <div className="text-right">
+                  <div
+                    className={`text-base sm:text-lg font-black tabular-nums leading-tight ${
+                      item.matchNet > 0
+                        ? 'text-amber-300'
+                        : item.matchNet < 0
+                          ? 'text-rose-300'
+                          : 'text-emerald-100'
+                    }`}
+                  >
+                    {item.matchNet > 0 ? `+${item.matchNet}` : item.matchNet}
+                  </div>
+                  <div className="text-[10px] text-emerald-200/60">本场净分</div>
                 </div>
               </div>
             );

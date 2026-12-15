@@ -8,6 +8,7 @@ interface SettingsModalProps {
   cameraPreset: CameraPreset;
   onChangeSpeed: (s: PlaySpeed) => void;
   onChangeCameraPreset: (p: CameraPreset) => void;
+  onOpenScoreReset?: () => void;
   onClose: () => void;
 }
 
@@ -16,6 +17,7 @@ export function SettingsModal({
   cameraPreset,
   onChangeSpeed,
   onChangeCameraPreset,
+  onOpenScoreReset,
   onClose,
 }: SettingsModalProps) {
   const [audio, setAudio] = useState<AudioSettings>(() =>
@@ -35,9 +37,9 @@ export function SettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3">
-      <div className="glass-panel rounded-2xl w-full max-w-md overflow-hidden animate-modal-pop">
-        <div className="px-5 py-3 border-b border-amber-400/35 flex items-center justify-between mahjong-wood-frame">
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
+      <div className="glass-panel rounded-2xl w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden animate-modal-pop">
+        <div className="shrink-0 px-5 py-2.5 border-b border-amber-400/35 flex items-center justify-between mahjong-wood-frame">
           <h2 className="text-base sm:text-lg font-black text-amber-200">
             游戏设置
           </h2>
@@ -53,7 +55,7 @@ export function SettingsModal({
           </button>
         </div>
 
-        <div className="p-4 space-y-4 text-xs sm:text-sm">
+        <div className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-4 space-y-3 text-xs sm:text-sm">
           {/* 音效设置 */}
           <div className="rounded-xl bg-emerald-950/70 border border-amber-400/20 p-3 space-y-2.5">
             <div className="flex items-center justify-between">
@@ -195,14 +197,28 @@ export function SettingsModal({
             </div>
           </div>
 
-          <div className="flex justify-between items-center pt-1">
-            <button
-              type="button"
-              onClick={resetAll}
-              className="text-xs text-emerald-200/75 hover:text-amber-200 underline cursor-pointer"
-            >
-              恢复默认设置
-            </button>
+          <div className="flex justify-between items-center pt-1 gap-2">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={resetAll}
+                className="text-xs text-emerald-200/75 hover:text-amber-200 underline cursor-pointer"
+              >
+                恢复默认设置
+              </button>
+              {onOpenScoreReset && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioManager.playUiClick();
+                    onOpenScoreReset();
+                  }}
+                  className="text-xs text-amber-300 hover:text-amber-200 underline cursor-pointer"
+                >
+                  重置/调整积分
+                </button>
+              )}
+            </div>
             <span className="text-[11px] text-emerald-300/60">
               设置自动保存于本机
             </span>

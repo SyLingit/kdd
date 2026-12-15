@@ -12,6 +12,7 @@ interface PlayerSeatProps {
   isActiveTurn: boolean;
   compact?: boolean;
   floatingDelta?: FloatingScoreDelta | null;
+  onClick?: () => void;
 }
 
 export function PlayerSeat({
@@ -20,13 +21,17 @@ export function PlayerSeat({
   isActiveTurn,
   compact = false,
   floatingDelta = null,
+  onClick,
 }: PlayerSeatProps) {
   const profile = SEAT_PROFILES[player.seat as SeatIndex];
   const windLabel = WIND_LABELS[player.wind];
 
   return (
-    <div
-      className={`relative flex items-center gap-2 rounded-xl px-2 py-1.5 transition-all ${
+    <button
+      type="button"
+      onClick={onClick}
+      title={`查看 ${profile.name} 战绩`}
+      className={`relative flex items-center gap-2 rounded-xl px-2 py-1.5 transition-all text-left cursor-pointer hover:border-amber-300/75 ${
         isActiveTurn
           ? 'bg-emerald-950/90 ring-2 ring-amber-300 shadow-[0_0_16px_rgba(252,211,77,0.45)]'
           : 'bg-emerald-950/75 border border-amber-400/30 shadow-md'
@@ -74,7 +79,7 @@ export function PlayerSeat({
                 : 'text-emerald-100/90'
           }`}
         >
-          {player.score > 0 ? `+${player.score}` : player.score}
+          {player.score}
         </div>
       </div>
 
@@ -93,6 +98,6 @@ export function PlayerSeat({
             : floatingDelta.value}
         </div>
       )}
-    </div>
+    </button>
   );
 }

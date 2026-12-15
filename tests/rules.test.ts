@@ -319,4 +319,53 @@ describe('报听门槛与报听后杠严格子集约束', () => {
     });
     expect(res.allowed).toBe(false);
   });
+
+  it('桌面可见余张为 0 时不允许报听（含单吊余0与多口仅 >=6 点口余0）', () => {
+    // 1. 单听东风，场上已可见 4 张（余0）-> 不可报听
+    const handEastWait = countsFromKinds([
+      W(1), W(2), W(3),
+      P(4), P(5), P(6),
+      S(7), S(8), S(9),
+      SOUTH, SOUTH, SOUTH, EAST,
+    ]);
+    const remZeroEast = new Array<number>(34).fill(4);
+    remZeroEast[EAST] = 0;
+    const eastAnalysis = getTingAnalysis(handEastWait, [], remZeroEast);
+    expect(eastAnalysis.structuralWaits).toEqual([EAST]);
+    expect(eastAnalysis.canDeclareTing).toBe(false);
+
+    // 2. 听 3万(3点, 余2) 与 6万(6点, 余0) -> 无余张 > 0 的 >=6 听口 -> 不可报听
+    const hand36W13 = countsFromKinds([
+      W(1), W(2), W(3),
+      W(4), W(5),
+      P(1), P(2), P(3),
+      S(1), S(2), S(3),
+      SOUTH, SOUTH,
+    ]);
+    const remDeadW6 = new Array<number>(34).fill(4);
+    remDeadW6[W(3)] = 2;
+    remDeadW6[W(6)] = 0;
+    const dead36 = getTingAnalysis(hand36W13, [], remDeadW6);
+    expect(dead36.structuralWaits).toEqual([W(3), W(6)]);
+    expect(dead36.canDeclareTing).toBe(false);
+
+    // 3. 若 6万 仍有余张（如他家暗杠后仍显示余4），允许报听
+    const remLiveW6 = new Array<number>(34).fill(4);
+    remLiveW6[W(3)] = 2;
+    remLiveW6[W(6)] = 4;
+    const live36 = getTingAnalysis(hand36W13, [], remLiveW6);
+    expect(live36.canDeclareTing).toBe(true);
+
+    const hand36W14 = countsFromKinds([
+      W(1), W(2), W(3),
+      W(4), W(5),
+      P(1), P(2), P(3),
+      S(1), S(2), S(3),
+      SOUTH, SOUTH, BAI,
+    ]);
+    expect(getTingDiscardOptions(hand36W14, [], remDeadW6)).toEqual([]);
+    expect(
+      getTingDiscardOptions(hand36W14, [], remLiveW6).some((o) => o.discardKind === BAI)
+    ).toBe(true);
+  });
 });

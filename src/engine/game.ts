@@ -19,21 +19,23 @@ import {
   sortTileIds,
   tileKindOf,
 } from './tiles.ts';
-import type {
-  ClaimDecision,
-  GameState,
-  LegalTurnActions,
-  MatchConfig,
-  PendingClaim,
-  PendingRobKong,
-  PlayerState,
-  RoundResult,
-  ScoreEvent,
-  SeatIndex,
-  TileId,
-  TileKind,
-  TurnAction,
-  Wind,
+import {
+  type ClaimDecision,
+  createDefaultMatchRules,
+  type GameState,
+  type LegalTurnActions,
+  type MatchConfig,
+  type MatchRulesConfig,
+  type PendingClaim,
+  type PendingRobKong,
+  type PlayerState,
+  type RoundResult,
+  type ScoreEvent,
+  type SeatIndex,
+  type TileId,
+  type TileKind,
+  type TurnAction,
+  type Wind,
 } from './types.ts';
 
 const WINDS_ORDER: readonly Wind[] = ['east', 'north', 'west', 'south'];
@@ -59,17 +61,36 @@ function addDeltas(
   }
 }
 
+function normalizeMatchRules(
+  input?: MatchConfig['rules']
+): MatchRulesConfig {
+  const def = createDefaultMatchRules();
+  if (!input) return def;
+  return {
+    scoringMode: input.scoringMode ?? def.scoringMode,
+    additiveBonuses: {
+      ...def.additiveBonuses,
+      ...(input.additiveBonuses ?? {}),
+    },
+    allowDealerStreak: input.allowDealerStreak ?? def.allowDealerStreak,
+    baoExposedKongBeforeTing:
+      input.baoExposedKongBeforeTing ?? def.baoExposedKongBeforeTing,
+  };
+}
+
 export function createMatch(config: MatchConfig): GameState {
   const seed = config.seed ?? ((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
   const humanSeat = config.humanSeat === undefined ? 0 : config.humanSeat;
   const rng = createRng(seed);
   const initialEastSeat = rng.nextInt(4) as SeatIndex;
+  const rules = normalizeMatchRules(config.rules);
+  const initialScores = config.initialScores ?? [0, 0, 0, 0];
 
   const players: [PlayerState, PlayerState, PlayerState, PlayerState] = [
-    createEmptyPlayer(0, initialEastSeat, humanSeat),
-    createEmptyPlayer(1, initialEastSeat, humanSeat),
-    createEmptyPlayer(2, initialEastSeat, humanSeat),
-    createEmptyPlayer(3, initialEastSeat, humanSeat),
+    createEmptyPlayer(0, initialEastSeat, humanSeat, initialScores[0]),
+    createEmptyPlayer(1, initialEastSeat, humanSeat, initialScores[1]),
+    createEmptyPlayer(2, initialEastSeat, humanSeat, initialScores[2]),
+    createEmptyPlayer(3, initialEastSeat, humanSeat, initialScores[3]),
   ];
 
   const state: GameState = {
@@ -78,6 +99,7 @@ export function createMatch(config: MatchConfig): GameState {
       seed,
       humanSeat,
       autoStepTing: config.autoStepTing ?? true,
+      rules,
     },
     rngState: rng.getState(),
     roundNumber: 0,
@@ -111,7 +133,8 @@ export function createMatch(config: MatchConfig): GameState {
 function createEmptyPlayer(
   seat: SeatIndex,
   initialEastSeat: SeatIndex,
-  humanSeat: SeatIndex | null
+  humanSeat: SeatIndex | null,
+  initialScore = 0
 ): PlayerState {
   const dist = ccwDistance(initialEastSeat, seat);
   return {
@@ -124,7 +147,7 @@ function createEmptyPlayer(
     isTing: false,
     tingAnalysis: null,
     drawnTileId: null,
-    score: 0,
+    score: initialScore,
     roundKongScore: 0,
   };
 }
@@ -208,6 +231,7 @@ export function getLegalTurnActions(
   const player = state.players[seat]!;
   const counts = countTiles(player.hand);
   const canKongFromWall = state.wall.length > 0;
+  const visibleRemaining = getRemainingTileCountsForSeat(state, seat);
 
   if (player.isTing) {
     const drawnId = player.drawnTileId;
@@ -227,6 +251,7 @@ export function getLegalTurnActions(
           kongType: 'concealed_kong',
           kongKind: drawnKind,
           drawnKind,
+          visibleRemaining,
         });
         if (res.allowed) {
           canConcealedKongKinds.push(drawnKind);
@@ -240,6 +265,7 @@ export function getLegalTurnActions(
           kongType: 'added_kong',
           kongKind: drawnKind,
           drawnKind,
+          visibleRemaining,
         });
         if (res.allowed) {
           canAddedKongKinds.push(drawnKind);
@@ -262,7 +288,11 @@ export function getLegalTurnActions(
   }
 
   // 未报听状态
-  const tingDiscardOptions = getTingDiscardOptions(counts, player.melds);
+  const tingDiscardOptions = getTingDiscardOptions(
+    counts,
+    player.melds,
+    visibleRemaining
+  );
   const canConcealedKongKinds: TileKind[] = [];
   const canAddedKongKinds: TileKind[] = [];
 
@@ -501,6 +531,10 @@ function executeDiscard(
   if (idx === -1) {
     throw new Error(`出牌失败：手牌中无牌 ${tileId}`);
   }
+  // 先基于当前完整状态计算可见余张（即将扣出的这张牌本就在 viewer.hand 中已计入扣减）
+  const visibleRemaining = declareTing
+    ? getRemainingTileCountsForSeat(state, seat)
+    : undefined;
   player.hand.splice(idx, 1);
   player.hand = sortTileIds(player.hand);
   player.drawnTileId = null;
@@ -510,9 +544,11 @@ function executeDiscard(
 
   if (declareTing) {
     const counts = countTiles(player.hand);
-    const analysis = getTingAnalysis(counts, player.melds);
+    const analysis = getTingAnalysis(counts, player.melds, visibleRemaining);
     if (!analysis.canDeclareTing) {
-      throw new Error(`打出 ${kind} 后不满足报听条件（需至少有一张 >=6 点的有效胡口）`);
+      throw new Error(
+        `打出 ${kind} 后不满足报听条件（需至少有一张 >=6 点且可见余张 > 0 的有效胡口）`
+      );
     }
     player.isTing = true;
     player.tingAnalysis = analysis;
@@ -574,6 +610,7 @@ function openClaimWindowOrAdvance(
             oldAnalysis: p.tingAnalysis,
             kongType: 'exposed_kong',
             kongKind: kind,
+            visibleRemaining: getRemainingTileCountsForSeat(state, s),
           }).allowed
         ) {
           opts.push('exposed_kong');
@@ -707,6 +744,7 @@ function executeExposedKong(
       oldAnalysis: player.tingAnalysis,
       kongType: 'exposed_kong',
       kongKind: kind,
+      visibleRemaining: getRemainingTileCountsForSeat(state, seat),
     });
     if (!check.allowed || !check.nextAnalysis) {
       throw new Error('报听后明杠校验失败');
@@ -732,7 +770,13 @@ function executeExposedKong(
     fromSeat,
   });
 
-  applyKongScore(state, seat, kind, 'exposed_kong', fromSeat);
+  const baoPayerSeat =
+    state.config.rules.baoExposedKongBeforeTing &&
+    !state.players[fromSeat]!.isTing
+      ? fromSeat
+      : null;
+
+  applyKongScore(state, seat, kind, 'exposed_kong', fromSeat, baoPayerSeat);
   drawKongReplacement(state, seat);
 }
 
@@ -754,6 +798,7 @@ function executeConcealedKong(
       kongType: 'concealed_kong',
       kongKind: kind,
       drawnKind,
+      visibleRemaining: getRemainingTileCountsForSeat(state, seat),
     });
     if (!check.allowed || !check.nextAnalysis) {
       throw new Error('报听后暗杠校验失败');
@@ -866,18 +911,19 @@ function finalizeAddedKong(
     throw new Error(`补杠失败：未找到牌种 ${kind} 的碰牌副露`);
   }
 
-  if (player.isTing && player.tingAnalysis) {
-    // 此时手牌已经去掉了那张补杠牌，等价于补杠后剩余手牌 + 新补杠副露
-    const countsAfter = countTiles(player.hand);
-    const nextMelds = player.melds.map((m) =>
-      m === meld ? { ...m, type: 'added_kong' as const } : m
-    );
-    const nextAnalysis = getTingAnalysis(countsAfter, nextMelds);
-    player.tingAnalysis = nextAnalysis;
-  }
-
   meld.type = 'added_kong';
   meld.tileIds = sortTileIds([...meld.tileIds, tileId]);
+
+  if (player.isTing && player.tingAnalysis) {
+    // 此时手牌已经去掉了那张补杠牌，且副露已更新为 added_kong
+    const countsAfter = countTiles(player.hand);
+    const visibleRemaining = getRemainingTileCountsForSeat(state, seat);
+    player.tingAnalysis = getTingAnalysis(
+      countsAfter,
+      player.melds,
+      visibleRemaining
+    );
+  }
 
   applyKongScore(state, seat, kind, 'added_kong', meld.fromSeat);
   drawKongReplacement(state, seat);
@@ -888,14 +934,16 @@ function applyKongScore(
   kongSeat: SeatIndex,
   kind: TileKind,
   kongType: 'exposed_kong' | 'added_kong' | 'concealed_kong',
-  sourceSeat: SeatIndex | null
+  sourceSeat: SeatIndex | null,
+  baoPayerSeat: SeatIndex | null = null
 ): void {
   state.roundHadKong = true;
   const { deltas, event } = calculateKongSettlement(
     kongSeat,
     kind,
     kongType,
-    sourceSeat
+    sourceSeat,
+    baoPayerSeat
   );
   addDeltas(state.roundKongDeltas, deltas);
   for (let s = 0; s < 4; s++) {
@@ -1017,6 +1065,8 @@ function finishRoundByHu(
     discardSeat,
     discarderWasTing,
     isRobKong,
+    scoringMode: state.config.rules.scoringMode,
+    additiveBonuses: state.config.rules.additiveBonuses,
   });
 
   // 未报听点炮“一包三（包胡包杠）”：点炮者包赔他家本局全部杠分，且自己本局杠分作废退回
@@ -1045,7 +1095,9 @@ function finishRoundByHu(
   addDeltas(totalRoundDeltas, state.roundKongDeltas);
   addDeltas(totalRoundDeltas, settlement.deltas);
 
-  const dealerRotated = winnerSeat !== state.dealerSeat;
+  const dealerRotated = state.config.rules.allowDealerStreak
+    ? winnerSeat !== state.dealerSeat
+    : true;
   const currentDealer = state.dealerSeat;
   const currentCircle = state.circleNumber;
 
@@ -1074,6 +1126,8 @@ function finishRoundByHu(
     discarderWasTing,
     winTile,
     winEvaluation: winEval,
+    scoringMode: settlement.scoringMode,
+    additiveBonusPoints: settlement.additiveBonusPoints,
     huDeltas: settlement.deltas,
     kongDeltas: [...state.roundKongDeltas] as [number, number, number, number],
     totalRoundDeltas,
@@ -1088,14 +1142,16 @@ function finishRoundByHu(
 }
 
 function finishRoundByDraw(state: GameState): void {
-  // 荒庄时本局已经产生的杠分全部作废退回（不计分），但仍按 roundHadKong 决定是否换庄
+  // 荒庄时本局已经产生的杠分全部作废退回（不计分）
   for (let s = 0; s < 4; s++) {
     state.players[s]!.score -= state.roundKongDeltas[s]!;
     state.players[s]!.roundKongScore = 0;
   }
   state.roundKongDeltas = emptyDeltas();
 
-  const dealerRotated = state.roundHadKong;
+  const dealerRotated = state.config.rules.allowDealerStreak
+    ? state.roundHadKong
+    : true;
   const currentDealer = state.dealerSeat;
   const currentCircle = state.circleNumber;
 
@@ -1124,6 +1180,8 @@ function finishRoundByDraw(state: GameState): void {
     discarderWasTing: false,
     winTile: null,
     winEvaluation: null,
+    scoringMode: state.config.rules.scoringMode,
+    additiveBonusPoints: 0,
     huDeltas: emptyDeltas(),
     kongDeltas: emptyDeltas(),
     totalRoundDeltas: emptyDeltas(),
@@ -1151,11 +1209,14 @@ export function getRemainingTileCountsForSeat(
 
   for (const p of state.players) {
     for (const d of p.discards) {
-      // 注意：报听倒扣牌对其他玩家不可见，只有出牌者自己知道（或者如果记牌逻辑公开与否，标准麻将扣牌背面朝上对他人不可见，仅自己知道）
+      // 已被碰/明杠认领的弃牌已归入下方的副露扣减，不能重复扣减
+      if (d.claimed) continue;
+      // 注意：报听倒扣牌对其他玩家不可见，只有出牌者自己知道（他人视角不计入可见余张）
       if (d.isTingDiscard && p.seat !== viewerSeat) continue;
       remaining[d.kind] = Math.max(0, (remaining[d.kind] ?? 0) - 1);
     }
     for (const m of p.melds) {
+      // 他家暗杠不公开牌面，对己方视角视为未知余张（不扣减）
       if (m.type === 'concealed_kong' && p.seat !== viewerSeat) continue;
       const dec = m.type === 'pong' ? 3 : 4;
       remaining[m.kind] = Math.max(0, (remaining[m.kind] ?? 0) - dec);

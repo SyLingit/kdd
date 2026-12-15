@@ -137,4 +137,80 @@ describe('1000 局 AI 全自动压力测试', () => {
     expect(huCount).toBeGreaterThan(0);
     expect(drawCount).toBeGreaterThan(0);
   }, 60000);
+
+  it('2.0 全规则组合压测（加点制 + 关闭连庄 + 听前点杠包杠 + 200点持久初始分）连续 500 局全合规', () => {
+    const ROUNDS = 500;
+    const startTime = performance.now();
+
+    const state = createMatch({
+      targetCircles: null,
+      seed: 20261215,
+      humanSeat: null,
+      initialScores: [200, 200, 200, 200],
+      rules: {
+        scoringMode: 'additive',
+        additiveBonuses: {
+          sevenPairs: 20,
+          pureStraight: 40,
+          pureSuit: 20,
+          luxurySevenPairs: 60,
+          thirteenOrphans: 80,
+        },
+        allowDealerStreak: false,
+        baoExposedKongBeforeTing: true,
+      },
+    });
+
+    let huCount = 0;
+    let drawCount = 0;
+    let baoKongCount = 0;
+
+    for (let r = 1; r <= ROUNDS; r++) {
+      if (r > 1) startNextRound(state);
+      const prevScores = state.players.map((p) => p.score);
+      runFullRoundWithAi(state, 1000);
+
+      expect(state.phase).toBe('round_over');
+      const result = state.roundResult!;
+      expect(result.scoringMode).toBe('additive');
+      expect(result.dealerRotated).toBe(true); // 关闭连庄：每局必换庄
+
+      // 四家总积分严格守恒 = 800
+      const sumScore = state.players.reduce((acc, p) => acc + p.score, 0);
+      expect(sumScore).toBe(800);
+      for (let s = 0; s < 4; s++) {
+        expect(state.players[s]!.score - prevScores[s]!).toBe(
+          result.totalRoundDeltas[s]!
+        );
+      }
+
+      assertDeckConservation(state);
+      baoKongCount += state.scoreEvents.filter((e) => e.isBaoExposedKong).length;
+
+      if (result.outcome === 'hu') {
+        huCount++;
+        if (!result.isSelfDraw && !result.discarderWasTing && result.loserSeat !== null) {
+          for (let s = 0; s < 4; s++) {
+            if (s === result.loserSeat) {
+              expect(result.kongDeltas[s]).toBeLessThanOrEqual(0);
+            } else {
+              expect(result.kongDeltas[s]).toBeGreaterThanOrEqual(0);
+            }
+          }
+        }
+      } else {
+        drawCount++;
+        expect(result.kongDeltas).toEqual([0, 0, 0, 0]);
+        expect(result.totalRoundDeltas).toEqual([0, 0, 0, 0]);
+      }
+    }
+
+    const elapsedMs = Math.round(performance.now() - startTime);
+    console.info(
+      `[2.0 500局压测] 耗时=${elapsedMs}ms, 胡牌=${huCount}, 荒庄=${drawCount}, 听前包杠次=${baoKongCount}`
+    );
+
+    expect(huCount + drawCount).toBe(ROUNDS);
+    expect(huCount).toBeGreaterThan(0);
+  }, 60000);
 });

@@ -14,11 +14,19 @@ export function App() {
       ) : (
         <LobbyScreen
           careerStats={controller.careerStats}
+          matchPrefs={controller.matchPrefs}
+          playerLedger={controller.playerLedger}
+          seatCareerStats={controller.seatCareerStats}
+          recentRounds={controller.recentRounds}
+          savedMatch={controller.savedMatch}
           speed={controller.speed}
           cameraPreset={controller.cameraPreset}
           onChangeSpeed={controller.setSpeed}
           onChangeCameraPreset={controller.setCameraPreset}
           onStartMatch={controller.startMatch}
+          onResumeMatch={controller.resumeSavedMatch}
+          onResetAllScores={controller.resetAllScores}
+          onSaveCustomBalances={controller.setPlayerBalances}
           onResetStats={controller.resetCareerStats}
         />
       )}

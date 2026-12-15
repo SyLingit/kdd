@@ -68,6 +68,41 @@ export interface WinEvaluation {
   isSelfDraw: boolean;
 }
 
+export type ScoringMode = 'multiplier' | 'additive';
+export type AdditiveBonusValue = 20 | 40 | 60 | 80;
+
+export interface AdditiveBonusConfig {
+  sevenPairs: AdditiveBonusValue;
+  pureStraight: AdditiveBonusValue;
+  pureSuit: AdditiveBonusValue;
+  luxurySevenPairs: AdditiveBonusValue;
+  thirteenOrphans: AdditiveBonusValue;
+}
+
+export interface MatchRulesConfig {
+  scoringMode: ScoringMode;
+  additiveBonuses: AdditiveBonusConfig;
+  allowDealerStreak: boolean;
+  baoExposedKongBeforeTing: boolean;
+}
+
+export const DEFAULT_ADDITIVE_BONUSES: AdditiveBonusConfig = {
+  sevenPairs: 20,
+  pureStraight: 20,
+  pureSuit: 20,
+  luxurySevenPairs: 40,
+  thirteenOrphans: 80,
+};
+
+export function createDefaultMatchRules(): MatchRulesConfig {
+  return {
+    scoringMode: 'multiplier',
+    additiveBonuses: { ...DEFAULT_ADDITIVE_BONUSES },
+    allowDealerStreak: true,
+    baoExposedKongBeforeTing: false,
+  };
+}
+
 export interface ScoreEvent {
   type: 'kong' | 'hu';
   subType:
@@ -84,6 +119,9 @@ export interface ScoreEvent {
   deltas: [number, number, number, number];
   patterns?: PatternKey[];
   multiplier?: number;
+  scoringMode?: ScoringMode;
+  additiveBonusPoints?: number;
+  isBaoExposedKong?: boolean;
   isRobKong?: boolean;
 }
 
@@ -99,6 +137,8 @@ export interface RoundResult {
   discarderWasTing: boolean;
   winTile: TileKind | null;
   winEvaluation: WinEvaluation | null;
+  scoringMode: ScoringMode;
+  additiveBonusPoints: number;
   huDeltas: [number, number, number, number];
   kongDeltas: [number, number, number, number];
   totalRoundDeltas: [number, number, number, number];
@@ -116,6 +156,12 @@ export interface MatchConfig {
   humanSeat?: SeatIndex | null;
   /** 是否在一次调用内自动连步推进所有已报听玩家摸打（默认 true；UI 设 false 以逐拍展示音效与飞牌） */
   autoStepTing?: boolean;
+  /** 2.0 自定义房规（缺省则沿用 1.0 默认翻倍/连庄/不包杠） */
+  rules?: Partial<Omit<MatchRulesConfig, 'additiveBonuses'>> & {
+    additiveBonuses?: Partial<AdditiveBonusConfig>;
+  };
+  /** 2.0 四家起始持久化余额（默认 [0, 0, 0, 0]） */
+  initialScores?: [number, number, number, number];
 }
 
 export interface PlayerState {
@@ -187,6 +233,7 @@ export interface GameState {
     seed: number;
     humanSeat: SeatIndex | null;
     autoStepTing: boolean;
+    rules: MatchRulesConfig;
   };
   rngState: number;
   roundNumber: number;

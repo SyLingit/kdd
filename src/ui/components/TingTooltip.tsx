@@ -77,7 +77,13 @@ export function TingTooltip({
               <div className="leading-tight">
                 <div className="text-[11px] font-bold text-amber-50">
                   {getTileName(kind)}
-                  <span className="ml-1 text-amber-300">余{rem}</span>
+                  <span
+                    className={`ml-1 ${
+                      rem === 0 ? 'text-emerald-200/45' : 'text-amber-300'
+                    }`}
+                  >
+                    余{rem}
+                  </span>
                 </div>
                 <div className={`text-[10px] font-semibold ${tag.cls}`}>
                   {tag.text}

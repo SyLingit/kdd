@@ -16,12 +16,37 @@ import type {
   ClaimDecision,
   GameState,
   LegalTurnActions,
+  MatchRulesConfig,
   SeatIndex,
   TileId,
   TileKind,
   TurnAction,
 } from '../../engine/index.ts';
 import type { CameraPreset } from '../../scene3d/MahjongScene3D.ts';
+import {
+  type AllSeatCareerStats,
+  type MatchPreferences,
+  type PlayerLedger,
+  type RoundHistoryEntry,
+  type SavedMatchSnapshot,
+  appendRecentRound,
+  applyRoundToSeatCareerStats,
+  clearSavedMatch,
+  createDefaultAllSeatCareerStats,
+  loadMatchPreferences,
+  loadPlayerLedger,
+  loadRecentRounds,
+  loadSavedMatch,
+  loadSeatCareerStats,
+  normalizeRulesConfig,
+  resetLedgerUniform,
+  saveMatchPreferences,
+  savePlayerLedger,
+  saveRecentRounds,
+  saveSavedMatch,
+  saveSeatCareerStats,
+  updateLedgerBalances,
+} from '../../storage/persistence.ts';
 import type { EffectKind, TableEffectEvent } from '../components/EffectOverlay.tsx';
 import type { FloatingScoreDelta } from '../components/PlayerSeat.tsx';
 import { PATTERN_LABELS, SEAT_PROFILES } from '../constants/players.ts';
@@ -188,6 +213,21 @@ export function useMahjongController() {
   const [isTingSelectMode, setIsTingSelectMode] = useState(false);
   const [actionToast, setActionToast] = useState<string | null>(null);
   const [careerStats, setCareerStats] = useState<CareerStats>(loadStats);
+  const [matchPrefs, setMatchPrefs] = useState<MatchPreferences>(() =>
+    loadMatchPreferences()
+  );
+  const [playerLedger, setPlayerLedger] = useState<PlayerLedger>(() =>
+    loadPlayerLedger()
+  );
+  const [seatCareerStats, setSeatCareerStats] = useState<AllSeatCareerStats>(
+    () => loadSeatCareerStats()
+  );
+  const [recentRounds, setRecentRounds] = useState<RoundHistoryEntry[]>(() =>
+    loadRecentRounds()
+  );
+  const [savedMatch, setSavedMatch] = useState<SavedMatchSnapshot | null>(() =>
+    loadSavedMatch()
+  );
   const [latestEffect, setLatestEffect] = useState<TableEffectEvent | null>(
     null
   );
@@ -263,13 +303,43 @@ export function useMahjongController() {
     }
   }, []);
 
+  const saveMatchPrefs = useCallback((next: MatchPreferences) => {
+    const normalized: MatchPreferences = {
+      targetCircles: next.targetCircles,
+      rules: normalizeRulesConfig(next.rules),
+    };
+    setMatchPrefs(normalized);
+    saveMatchPreferences(normalized);
+  }, []);
+
   const startMatch = useCallback(
-    (targetCircles: 1 | 2 | 4 | null) => {
+    (
+      targetCircles: 1 | 2 | 4 | null,
+      rulesOverride?: Partial<MatchRulesConfig>
+    ) => {
       audioManager.playUiClick();
+      const nextRules = normalizeRulesConfig(rulesOverride ?? matchPrefs.rules);
+      const nextPrefs: MatchPreferences = { targetCircles, rules: nextRules };
+      setMatchPrefs(nextPrefs);
+      saveMatchPreferences(nextPrefs);
+
+      clearSavedMatch();
+      setSavedMatch(null);
+
+      const latestLedger = loadPlayerLedger();
+      setPlayerLedger(latestLedger);
+
       const fresh = createMatch({
         targetCircles,
         humanSeat: 0,
         autoStepTing: false,
+        rules: nextRules,
+        initialScores: [...latestLedger.balances] as [
+          number,
+          number,
+          number,
+          number,
+        ],
       });
       recordedRoundRef.current = 0;
       recordedMatchDoneRef.current = false;
@@ -281,11 +351,32 @@ export function useMahjongController() {
       setGameState(fresh);
       showToast(`开局！${SEAT_PROFILES[fresh.dealerSeat].name} 坐庄`);
     },
-    [showToast]
+    [matchPrefs.rules, showToast]
   );
+
+  const resumeSavedMatch = useCallback(() => {
+    const snap = savedMatch ?? loadSavedMatch();
+    if (!snap) return;
+    audioManager.playUiClick();
+    recordedRoundRef.current = snap.lastRecordedRound;
+    recordedMatchDoneRef.current = false;
+    prevSnapshotRef.current = null;
+    setSelectedTileId(null);
+    setIsTingSelectMode(false);
+    setLatestEffect(null);
+    setSeatFloatingDeltas({});
+    setGameState(cloneState(snap.gameState));
+    showToast(
+      `继续第 ${snap.gameState.circleNumber} 圈 · 第 ${snap.gameState.roundNumber} 局`
+    );
+  }, [savedMatch, showToast]);
 
   const exitToLobby = useCallback(() => {
     audioManager.playUiClick();
+    if (gameState?.phase === 'match_over') {
+      clearSavedMatch();
+      setSavedMatch(null);
+    }
     prevSnapshotRef.current = null;
     setGameState(null);
     setSelectedTileId(null);
@@ -293,7 +384,7 @@ export function useMahjongController() {
     setActionToast(null);
     setLatestEffect(null);
     setSeatFloatingDeltas({});
-  }, []);
+  }, [gameState?.phase]);
 
   const nextRound = useCallback(() => {
     audioManager.playUiClick();
@@ -445,7 +536,7 @@ export function useMahjongController() {
     }
   }, [gameState, triggerEffect, triggerScoreDeltas]);
 
-  // 记录战绩
+  // 记录单局结束后的持久账本、四家战绩档案与最近 32 把简要记录
   useEffect(() => {
     if (!gameState) return;
     if (
@@ -460,6 +551,41 @@ export function useMahjongController() {
         (e) => e.type === 'kong' && e.actorSeat === 0
       ).length;
 
+      // 1. 同步四家持久化账户余额
+      const syncedBalances: [number, number, number, number] = [
+        gameState.players[0].score,
+        gameState.players[1].score,
+        gameState.players[2].score,
+        gameState.players[3].score,
+      ];
+      setPlayerLedger((prev) => {
+        const nextLedger = updateLedgerBalances(prev, syncedBalances);
+        savePlayerLedger(nextLedger);
+        return nextLedger;
+      });
+
+      // 2. 更新四家终身战绩档案（支撑头像胜率卡片与数据总览）
+      setSeatCareerStats((prev) => {
+        const nextProfiles = applyRoundToSeatCareerStats(
+          prev,
+          r,
+          gameState.scoreEvents,
+          (patterns, isSelfDraw) =>
+            patterns.map((p) => PATTERN_LABELS[p].name).join('·') +
+            (isSelfDraw ? '(自摸)' : '')
+        );
+        saveSeatCareerStats(nextProfiles);
+        return nextProfiles;
+      });
+
+      // 3. 追加最近 32 把简要战绩列表
+      setRecentRounds((prev) => {
+        const nextList = appendRecentRound(prev, r);
+        saveRecentRounds(nextList);
+        return nextList;
+      });
+
+      // 4. 兼容维护人类总览指标
       setCareerStats((prev) => {
         let bestPatternLabel = prev.bestPatternLabel;
         let bestMultiplier = prev.bestMultiplier;
@@ -497,6 +623,24 @@ export function useMahjongController() {
         return next;
       });
     }
+  }, [gameState]);
+
+  // 每次状态跃迁静默自动存档（不进入 3D 渲染循环，零性能影响）；完圈后自动清档
+  useEffect(() => {
+    if (!gameState) return;
+    if (gameState.phase === 'match_over') {
+      clearSavedMatch();
+      setSavedMatch(null);
+      return;
+    }
+    const snapshot: SavedMatchSnapshot = {
+      version: 2,
+      savedAt: Date.now(),
+      lastRecordedRound: recordedRoundRef.current,
+      gameState,
+    };
+    saveSavedMatch(snapshot);
+    setSavedMatch(snapshot);
   }, [gameState]);
 
   // 自动驱动 AI 出牌、人类报听后自动摸打及 AI 响应
@@ -794,10 +938,77 @@ export function useMahjongController() {
     });
   }, [selectedTileId, selectedTingOption, executeHumanTurnAction]);
 
+  const applyLedgerAdjustment = useCallback(
+    (nextLedger: PlayerLedger, prevBalances: readonly [number, number, number, number]) => {
+      savePlayerLedger(nextLedger);
+      setPlayerLedger(nextLedger);
+
+      // 若存在未完场存档，按差额同步修正存档余额
+      const existingSnap = loadSavedMatch();
+      if (existingSnap) {
+        const cloned = cloneState(existingSnap.gameState);
+        for (let s = 0; s < 4; s++) {
+          const delta = nextLedger.balances[s]! - prevBalances[s]!;
+          cloned.players[s]!.score += delta;
+        }
+        const updatedSnap: SavedMatchSnapshot = {
+          ...existingSnap,
+          savedAt: Date.now(),
+          gameState: cloned,
+        };
+        saveSavedMatch(updatedSnap);
+        setSavedMatch(updatedSnap);
+      }
+    },
+    []
+  );
+
+  const resetAllScores = useCallback(
+    (initialAmount: number) => {
+      audioManager.playUiClick();
+      const prevBalances = [...playerLedger.balances] as [
+        number,
+        number,
+        number,
+        number,
+      ];
+      const nextLedger = resetLedgerUniform(initialAmount);
+      applyLedgerAdjustment(nextLedger, prevBalances);
+    },
+    [playerLedger.balances, applyLedgerAdjustment]
+  );
+
+  const setPlayerBalances = useCallback(
+    (
+      balances: readonly [number, number, number, number],
+      nextInitialDefault?: number
+    ) => {
+      audioManager.playUiClick();
+      const prevBalances = [...playerLedger.balances] as [
+        number,
+        number,
+        number,
+        number,
+      ];
+      const nextLedger = updateLedgerBalances(
+        playerLedger,
+        balances,
+        nextInitialDefault
+      );
+      applyLedgerAdjustment(nextLedger, prevBalances);
+    },
+    [playerLedger, applyLedgerAdjustment]
+  );
+
   const resetCareerStats = useCallback(() => {
     audioManager.playUiClick();
     setCareerStats(DEFAULT_STATS);
     saveStats(DEFAULT_STATS);
+    const emptyProfiles = createDefaultAllSeatCareerStats();
+    setSeatCareerStats(emptyProfiles);
+    saveSeatCareerStats(emptyProfiles);
+    setRecentRounds([]);
+    saveRecentRounds([]);
   }, []);
 
   return {
@@ -815,8 +1026,18 @@ export function useMahjongController() {
     shakeToken,
     seatFloatingDeltas,
     careerStats,
+    matchPrefs,
+    saveMatchPrefs,
+    playerLedger,
+    resetAllScores,
+    setPlayerBalances,
+    seatCareerStats,
+    recentRounds,
+    savedMatch,
+    hasSavedMatch: savedMatch !== null,
     resetCareerStats,
     startMatch,
+    resumeSavedMatch,
     exitToLobby,
     nextRound,
     humanLegalActions,

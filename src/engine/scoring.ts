@@ -1,5 +1,14 @@
 import { getTilePoints } from './tiles.ts';
-import type { MeldType, PatternKey, SeatIndex, ScoreEvent, TileKind } from './types.ts';
+import {
+  type AdditiveBonusConfig,
+  DEFAULT_ADDITIVE_BONUSES,
+  type MeldType,
+  type PatternKey,
+  type ScoreEvent,
+  type ScoringMode,
+  type SeatIndex,
+  type TileKind,
+} from './types.ts';
 
 export interface HuSettlementParams {
   winnerSeat: SeatIndex;
@@ -11,6 +20,8 @@ export interface HuSettlementParams {
   discardSeat: SeatIndex | null;
   discarderWasTing: boolean;
   isRobKong?: boolean;
+  scoringMode?: ScoringMode;
+  additiveBonuses?: AdditiveBonusConfig;
 }
 
 export interface HuSettlementResult {
@@ -18,17 +29,59 @@ export interface HuSettlementResult {
   shares: [number, number, number, number];
   /** 实际净分变动（点炮未报听时由点炮者一包三），总和严格为 0 */
   deltas: [number, number, number, number];
+  scoringMode: ScoringMode;
+  additiveBonusPoints: number;
   event: ScoreEvent;
 }
 
 /**
+ * 计算 2.0 加点模式下本次命中牌型的总加点数：
+ * - 平胡 +0
+ * - 七小对 / 一条龙 / 清一色 / 豪华七对 / 十三幺 按配置值相加
+ * - 双豪华七对按 豪七 × 2，三豪华七对按 豪七 × 3 自动叠加
+ */
+export function calculateAdditiveBonusPoints(
+  patterns: readonly PatternKey[],
+  config: AdditiveBonusConfig = DEFAULT_ADDITIVE_BONUSES
+): number {
+  let total = 0;
+  for (const p of patterns) {
+    switch (p) {
+      case 'seven_pairs':
+        total += config.sevenPairs;
+        break;
+      case 'pure_straight':
+        total += config.pureStraight;
+        break;
+      case 'pure_suit':
+        total += config.pureSuit;
+        break;
+      case 'luxury_seven_pairs':
+        total += config.luxurySevenPairs;
+        break;
+      case 'double_luxury_seven_pairs':
+        total += config.luxurySevenPairs * 2;
+        break;
+      case 'triple_luxury_seven_pairs':
+        total += config.luxurySevenPairs * 3;
+        break;
+      case 'thirteen_orphans':
+        total += config.thirteenOrphans;
+        break;
+      case 'ping_hu':
+      default:
+        break;
+    }
+  }
+  return total;
+}
+
+/**
  * 计算胡牌计分：
- * 单份 = (胡牌牌点 + 庄家加成5?) × 牌型总倍数
- * 自摸时单份再 ×2
- * - 赢家是庄家：三家都 +5
- * - 赢家是闲家：仅庄家那一份 +5
- * - 自摸或点炮者已报听：三家各付各的份额
- * - 点炮者未报听：点炮者一人全包三家份额总和（一包三）
+ * - 翻倍模式：单份 = (胡牌牌点 + 庄家加成5?) × 牌型总倍数 × (自摸 ? 2 : 1)
+ * - 加点模式：单份 = (胡牌牌点 + 庄家加成5? + 特殊牌型加点总和) × (自摸 ? 2 : 1)
+ * - 赢家是庄家：三家都 +5；赢家是闲家：仅庄家那一份 +5
+ * - 自摸或点炮者已报听：三家各付各的份额；点炮者未报听：点炮者一人全包三家份额（一包三）
  */
 export function calculateHuSettlement(
   params: HuSettlementParams
@@ -43,15 +96,24 @@ export function calculateHuSettlement(
     discardSeat,
     discarderWasTing,
     isRobKong = false,
+    scoringMode = 'multiplier',
+    additiveBonuses = DEFAULT_ADDITIVE_BONUSES,
   } = params;
 
   const tilePoints = getTilePoints(winTile);
+  const additiveBonusPoints =
+    scoringMode === 'additive'
+      ? calculateAdditiveBonusPoints(patterns, additiveBonuses)
+      : 0;
   const shares: [number, number, number, number] = [0, 0, 0, 0];
 
   for (let s = 0; s < 4; s++) {
     if (s === winnerSeat) continue;
     const dealerBonus = winnerSeat === dealerSeat || s === dealerSeat ? 5 : 0;
-    const base = (tilePoints + dealerBonus) * multiplier;
+    const base =
+      scoringMode === 'additive'
+        ? tilePoints + dealerBonus + additiveBonusPoints
+        : (tilePoints + dealerBonus) * multiplier;
     shares[s] = isSelfDraw ? base * 2 : base;
   }
 
@@ -88,6 +150,8 @@ export function calculateHuSettlement(
   return {
     shares,
     deltas,
+    scoringMode,
+    additiveBonusPoints,
     event: {
       type: 'hu',
       subType,
@@ -97,6 +161,8 @@ export function calculateHuSettlement(
       deltas: [...deltas] as [number, number, number, number],
       patterns: [...patterns],
       multiplier,
+      scoringMode,
+      additiveBonusPoints,
       isRobKong,
     },
   };
@@ -104,26 +170,38 @@ export function calculateHuSettlement(
 
 /**
  * 计算杠分即时结算（不带庄）：
- * - 明杠/补杠：其余三家各付牌点，杠家共收 牌点 × 3
+ * - 明杠（普通三家摊）/补杠：其余三家各付牌点，杠家共收 牌点 × 3
+ * - 听前点杠包杠（baoPayerSeat !== null）：点杠者一人付 牌点 × 3，其余两家 0
  * - 暗杠：其余三家各付牌点 × 2，杠家共收 牌点 × 6
  * 注：对局中即时结算；若本局最终发生未报听点炮“一包三”，胡牌结算时会通过
- * `reconcileKongSettlementForBao` 将杠分重算为包赔者一包三（且点炮者自己杠作废）。
+ * `reconcileKongSettlementForBao` 将杠分重算为包赔者一包三（且点炮者自己杠作废）；
+ * 若本局最终荒庄，所有已结杠分作废退回。
  */
 export function calculateKongSettlement(
   kongSeat: SeatIndex,
   kind: TileKind,
   kongType: Extract<MeldType, 'exposed_kong' | 'added_kong' | 'concealed_kong'>,
-  sourceSeat: SeatIndex | null = null
+  sourceSeat: SeatIndex | null = null,
+  baoPayerSeat: SeatIndex | null = null
 ): { deltas: [number, number, number, number]; event: ScoreEvent } {
   const points = getTilePoints(kind);
-  const perPayer = kongType === 'concealed_kong' ? points * 2 : points;
+  const isBaoExposedKong =
+    kongType === 'exposed_kong' &&
+    baoPayerSeat !== null &&
+    baoPayerSeat !== kongSeat;
   const deltas: [number, number, number, number] = [0, 0, 0, 0];
 
-  for (let s = 0; s < 4; s++) {
-    if (s === kongSeat) {
-      deltas[s] = perPayer * 3;
-    } else {
-      deltas[s] = -perPayer;
+  if (isBaoExposedKong) {
+    deltas[kongSeat] = points * 3;
+    deltas[baoPayerSeat] = -points * 3;
+  } else {
+    const perPayer = kongType === 'concealed_kong' ? points * 2 : points;
+    for (let s = 0; s < 4; s++) {
+      if (s === kongSeat) {
+        deltas[s] = perPayer * 3;
+      } else {
+        deltas[s] = -perPayer;
+      }
     }
   }
 
@@ -138,6 +216,7 @@ export function calculateKongSettlement(
       sourceSeat,
       tileKind: kind,
       deltas: [...deltas] as [number, number, number, number],
+      isBaoExposedKong,
     },
   };
 }

@@ -3,6 +3,7 @@ import { audioManager } from '../../audio/audioManager.ts';
 import type { SeatIndex } from '../../engine/types.ts';
 import { ActionBar } from '../components/ActionBar.tsx';
 import { EffectOverlay } from '../components/EffectOverlay.tsx';
+import { PlayerProfileModal } from '../components/PlayerProfileModal.tsx';
 import { PlayerSeat } from '../components/PlayerSeat.tsx';
 import { RulesModal } from '../components/RulesModal.tsx';
 import { SettingsModal } from '../components/SettingsModal.tsx';
@@ -24,6 +25,7 @@ export function TableScreen({ controller }: TableScreenProps) {
   const [inspectingTable, setInspectingTable] = useState(false);
   const [readyResultRound, setReadyResultRound] = useState<number | null>(null);
   const [showTingWaits, setShowTingWaits] = useState(false);
+  const [inspectProfileSeat, setInspectProfileSeat] = useState<SeatIndex | null>(null);
 
   const {
     gameState,
@@ -39,6 +41,7 @@ export function TableScreen({ controller }: TableScreenProps) {
     latestEffect,
     shakeToken,
     seatFloatingDeltas,
+    seatCareerStats,
     humanLegalActions,
     humanClaimOptions,
     remainingCounts,
@@ -96,6 +99,18 @@ export function TableScreen({ controller }: TableScreenProps) {
   const activeSeat: SeatIndex | null =
     gameState.phase === 'awaiting_turn_action' ? gameState.currentTurnSeat : null;
 
+  const activeRules = gameState.config.rules;
+  const rulesChipText = `${
+    activeRules.scoringMode === 'additive' ? '加点' : '翻倍'
+  } · ${activeRules.allowDealerStreak ? '连庄' : '不连庄'} · ${
+    activeRules.baoExposedKongBeforeTing ? '包杠' : '不包杠'
+  }`;
+
+  const openProfile = (seat: SeatIndex) => {
+    audioManager.playUiClick();
+    setInspectProfileSeat(seat);
+  };
+
   return (
     <div className="relative h-dvh w-dvw overflow-hidden bg-[#051812]">
       {/* 底层全屏 Three.js 真 3D 麻将牌桌 */}
@@ -149,6 +164,17 @@ export function TableScreen({ controller }: TableScreenProps) {
             >
               设置
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                audioManager.playUiClick();
+                setShowRules(true);
+              }}
+              className="hidden md:inline-flex px-2 py-1 rounded-lg bg-black/45 border border-amber-400/30 text-[10px] font-bold text-amber-200/90 cursor-pointer hover:bg-emerald-950 shadow"
+              title="点击查看本场房规明细"
+            >
+              {rulesChipText}
+            </button>
           </div>
 
           <div className="pointer-events-auto">
@@ -158,6 +184,7 @@ export function TableScreen({ controller }: TableScreenProps) {
               isActiveTurn={activeSeat === 2}
               floatingDelta={seatFloatingDeltas[2] ?? null}
               compact
+              onClick={() => openProfile(2)}
             />
           </div>
 
@@ -205,6 +232,7 @@ export function TableScreen({ controller }: TableScreenProps) {
               isActiveTurn={activeSeat === 3}
               floatingDelta={seatFloatingDeltas[3] ?? null}
               compact
+              onClick={() => openProfile(3)}
             />
           </div>
           <div className="pointer-events-auto">
@@ -214,6 +242,7 @@ export function TableScreen({ controller }: TableScreenProps) {
               isActiveTurn={activeSeat === 1}
               floatingDelta={seatFloatingDeltas[1] ?? null}
               compact
+              onClick={() => openProfile(1)}
             />
           </div>
         </div>
@@ -272,6 +301,7 @@ export function TableScreen({ controller }: TableScreenProps) {
               isActiveTurn={activeSeat === 0}
               floatingDelta={seatFloatingDeltas[0] ?? null}
               compact
+              onClick={() => openProfile(0)}
             />
           </div>
 
@@ -360,13 +390,13 @@ export function TableScreen({ controller }: TableScreenProps) {
         </div>
       )}
 
-      {/* 返回大厅防误触二次确认 */}
+      {/* 返回大厅确认（进度自动保存） */}
       {confirmExit && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="glass-panel rounded-2xl w-full max-w-xs p-5 text-center space-y-4 animate-modal-pop">
-            <h3 className="text-base font-black text-amber-200">确认返回大厅？</h3>
-            <p className="text-xs text-emerald-100/80">
-              当前牌局尚未结束，返回大厅将放弃本场进度（历史累计战绩仍会保留）。
+            <h3 className="text-base font-black text-amber-200">返回大厅？</h3>
+            <p className="text-xs text-emerald-100/85 leading-relaxed">
+              当前对局进度已<strong>自动存档</strong>，稍后在首页点击「继续游戏」即可无缝接着打完本场。
             </p>
             <div className="flex items-center justify-center gap-3">
               <button
@@ -385,17 +415,23 @@ export function TableScreen({ controller }: TableScreenProps) {
                   setConfirmExit(false);
                   exitToLobby();
                 }}
-                className="crimson-btn px-4 py-1.5 rounded-xl text-xs font-black cursor-pointer"
+                className="gold-btn px-4 py-1.5 rounded-xl text-xs font-black cursor-pointer"
               >
-                确定离开
+                暂存回大厅
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* 规则 & 设置弹窗 */}
-      {showRules && <RulesModal onClose={() => setShowRules(false)} />}
+      {/* 规则、设置与玩家档案弹窗 */}
+      {showRules && (
+        <RulesModal
+          activeRules={gameState.config.rules}
+          targetCircles={gameState.config.targetCircles}
+          onClose={() => setShowRules(false)}
+        />
+      )}
       {showSettings && (
         <SettingsModal
           speed={speed}
@@ -403,6 +439,14 @@ export function TableScreen({ controller }: TableScreenProps) {
           onChangeSpeed={setSpeed}
           onChangeCameraPreset={setCameraPreset}
           onClose={() => setShowSettings(false)}
+        />
+      )}
+      {inspectProfileSeat !== null && (
+        <PlayerProfileModal
+          seat={inspectProfileSeat}
+          gameState={gameState}
+          career={seatCareerStats[inspectProfileSeat]}
+          onClose={() => setInspectProfileSeat(null)}
         />
       )}
 
@@ -422,7 +466,7 @@ export function TableScreen({ controller }: TableScreenProps) {
           gameState={gameState}
           onPlayAgain={() => {
             setShowSummary(false);
-            startMatch(gameState.config.targetCircles);
+            startMatch(gameState.config.targetCircles, gameState.config.rules);
           }}
           onBackToLobby={() => {
             setShowSummary(false);

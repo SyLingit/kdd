@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  calculateAdditiveBonusPoints,
   calculateHuSettlement,
   calculateKongSettlement,
+  DEFAULT_ADDITIVE_BONUSES,
   reconcileKongSettlementForBao,
 } from '../src/engine/index.ts';
 
+const S7 = 18 + 6; // 七条 (7点)
 const S9 = 18 + 8; // 九条 (9点)
 const EAST = 27; // 东风 (10点)
 const ZHONG = 31; // 红中 (10点)
@@ -148,5 +151,80 @@ describe('计分规则与经典算例校验', () => {
     // 座位3自己的+60作废，座位0(+15)和座位1(+60)全由座位3包赔(-75)，座位2不出杠分(0)
     expect(rec.finalKongDeltas).toEqual([15, 60, 0, -75]);
     expect(rec.adjustmentDeltas).toEqual([40, 25, 45, -110]);
+  });
+
+  it('2.0 加点模式：单份=(牌点+庄5?+加点)×(自摸?2:1)，复合叠加，双/三豪七按×2/×3', () => {
+    // 1. 闲家接炮 7条 清一色 (+20)，庄在0，点炮者1已报听 -> 庄付 7+5+20=32，两闲各付 7+20=27，赢家收86
+    const hu1 = calculateHuSettlement({
+      winnerSeat: 2,
+      dealerSeat: 0,
+      winTile: S7,
+      multiplier: 2,
+      patterns: ['pure_suit'],
+      isSelfDraw: false,
+      discardSeat: 1,
+      discarderWasTing: true,
+      scoringMode: 'additive',
+      additiveBonuses: DEFAULT_ADDITIVE_BONUSES,
+    });
+    expect(hu1.additiveBonusPoints).toBe(20);
+    expect(hu1.deltas).toEqual([-32, -27, 86, -27]);
+
+    // 2. 闲家自摸 7条 清一色 -> 加点部分随单份一起 ×2：庄64，两闲各54，共收172
+    const hu2 = calculateHuSettlement({
+      winnerSeat: 2,
+      dealerSeat: 0,
+      winTile: S7,
+      multiplier: 2,
+      patterns: ['pure_suit'],
+      isSelfDraw: true,
+      discardSeat: null,
+      discarderWasTing: false,
+      scoringMode: 'additive',
+      additiveBonuses: DEFAULT_ADDITIVE_BONUSES,
+    });
+    expect(hu2.deltas).toEqual([-64, -54, 172, -54]);
+
+    // 3. 闲家自摸 7条 清一色一条龙 (+20+20=+40) -> 庄 (7+5+40)*2=104，两闲各 (7+40)*2=94，共292
+    const hu3 = calculateHuSettlement({
+      winnerSeat: 2,
+      dealerSeat: 0,
+      winTile: S7,
+      multiplier: 4,
+      patterns: ['pure_suit', 'pure_straight'],
+      isSelfDraw: true,
+      discardSeat: null,
+      discarderWasTing: false,
+      scoringMode: 'additive',
+      additiveBonuses: DEFAULT_ADDITIVE_BONUSES,
+    });
+    expect(hu3.additiveBonusPoints).toBe(40);
+    expect(hu3.deltas).toEqual([-104, -94, 292, -94]);
+
+    // 4. 双豪七=豪七×2 (+80)，三豪七=豪七×3 (+120)，十三幺 (+80)，及自定义60/80档位
+    expect(
+      calculateAdditiveBonusPoints(
+        ['double_luxury_seven_pairs'],
+        DEFAULT_ADDITIVE_BONUSES
+      )
+    ).toBe(80);
+    expect(
+      calculateAdditiveBonusPoints(
+        ['triple_luxury_seven_pairs', 'pure_suit'],
+        { ...DEFAULT_ADDITIVE_BONUSES, luxurySevenPairs: 60, pureSuit: 40 }
+      )
+    ).toBe(60 * 3 + 40);
+    expect(
+      calculateAdditiveBonusPoints(['thirteen_orphans'], {
+        ...DEFAULT_ADDITIVE_BONUSES,
+        thirteenOrphans: 60,
+      })
+    ).toBe(60);
+  });
+
+  it('2.0 听前点杠包杠：点杠者一人付3倍点数，其余两家不出分', () => {
+    const baoKong = calculateKongSettlement(1, 7, 'exposed_kong', 0, 0); // 7 = 八万(8点)
+    expect(baoKong.deltas).toEqual([-24, 24, 0, 0]);
+    expect(baoKong.event.isBaoExposedKong).toBe(true);
   });
 });
