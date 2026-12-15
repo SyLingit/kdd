@@ -110,6 +110,66 @@ function cloneState(state: GameState): GameState {
   return structuredClone(state);
 }
 
+const CLAIM_PRIORITY: Record<ClaimDecision['type'], number> = {
+  hu: 3,
+  exposed_kong: 2,
+  pong: 1,
+  pass: 0,
+};
+
+/**
+ * 计算人类（Seat 0）当前应当展示的可响应按钮：
+ * 若场上已有更高优先级的未决策 AI（如 AI 可点炮胡而人类仅能碰/明杠，
+ * 或更靠近点炮者/补杠者的上家 AI 可截胡），则先屏蔽人类的低优先级/必然被截胡提示，
+ * 让 AI 直接按优先级结算胡牌。
+ */
+function computeHumanClaimOptions(
+  state: GameState | null
+): ClaimDecision['type'][] {
+  if (!state) return [];
+
+  if (
+    state.phase === 'awaiting_claim' &&
+    state.pendingClaim &&
+    state.pendingClaim.eligibleSeats.includes(0) &&
+    state.pendingClaim.decisions[0] === undefined
+  ) {
+    const pending = state.pendingClaim;
+    const opts = pending.optionsBySeat[0] ?? [];
+    const humanPriority = Math.max(
+      0,
+      ...opts.map((o) => CLAIM_PRIORITY[o] ?? 0)
+    );
+    const humanIdx = pending.eligibleSeats.indexOf(0);
+
+    const blockedByHigherPendingAi = pending.eligibleSeats.some((s, idx) => {
+      if (s === 0 || state.players[s]!.isHuman) return false;
+      if (pending.decisions[s] !== undefined) return false;
+      const aiCanHu = pending.optionsBySeat[s]?.includes('hu') ?? false;
+      if (!aiCanHu) return false;
+      return humanPriority < CLAIM_PRIORITY.hu || idx < humanIdx;
+    });
+
+    return blockedByHigherPendingAi ? [] : opts;
+  }
+
+  if (
+    state.phase === 'awaiting_rob_kong' &&
+    state.pendingRobKong &&
+    state.pendingRobKong.eligibleSeats.includes(0) &&
+    state.pendingRobKong.decisions[0] === undefined
+  ) {
+    const pending = state.pendingRobKong;
+    const humanIdx = pending.eligibleSeats.indexOf(0);
+    const blockedByCloserAi = pending.eligibleSeats
+      .slice(0, humanIdx)
+      .some((s) => !state.players[s]!.isHuman && pending.decisions[s] === undefined);
+    return blockedByCloserAi ? [] : ['hu', 'pass'];
+  }
+
+  return [];
+}
+
 interface StateSnapshot {
   roundNumber: number;
   phase: GameState['phase'];
@@ -525,8 +585,7 @@ export function useMahjongController() {
       );
       if (aiPendingSeats.length === 0) return;
 
-      const humanWaiting =
-        pending.eligibleSeats.includes(0) && pending.decisions[0] === undefined;
+      const humanHasVisiblePrompt = computeHumanClaimOptions(gameState).length > 0;
       const timer = window.setTimeout(
         () => {
           setGameState((prev) => {
@@ -535,24 +594,30 @@ export function useMahjongController() {
             }
             const next = cloneState(prev);
             const p = next.pendingClaim!;
+            const claimKind = p.kind;
             for (const s of p.eligibleSeats) {
               if (!next.players[s]!.isHuman && p.decisions[s] === undefined) {
                 const dec = chooseAiClaimAction(next, s);
-                if (dec.type === 'hu') {
-                  showToast(`${SEAT_PROFILES[s].name} 胡牌！`);
-                } else if (dec.type === 'exposed_kong') {
-                  showToast(`${SEAT_PROFILES[s].name} 明杠 ${getTileName(p.kind)}`);
-                } else if (dec.type === 'pong') {
-                  showToast(`${SEAT_PROFILES[s].name} 碰 ${getTileName(p.kind)}`);
-                }
                 submitClaimDecision(next, s, dec);
-                if (next.phase !== 'awaiting_claim') break;
+                if (next.phase !== 'awaiting_claim') {
+                  if (dec.type === 'hu' && next.roundResult?.winnerSeat === s) {
+                    showToast(`${SEAT_PROFILES[s].name} 胡牌！`);
+                  } else if (
+                    dec.type === 'exposed_kong' &&
+                    next.currentTurnSeat === s
+                  ) {
+                    showToast(`${SEAT_PROFILES[s].name} 明杠 ${getTileName(claimKind)}`);
+                  } else if (dec.type === 'pong' && next.currentTurnSeat === s) {
+                    showToast(`${SEAT_PROFILES[s].name} 碰 ${getTileName(claimKind)}`);
+                  }
+                  break;
+                }
               }
             }
             return next;
           });
         },
-        humanWaiting ? 50 : delay
+        humanHasVisiblePrompt ? 50 : Math.min(delay, 350)
       );
       return () => window.clearTimeout(timer);
     }
@@ -564,8 +629,7 @@ export function useMahjongController() {
       );
       if (aiSeats.length === 0) return;
 
-      const humanWaiting =
-        pending.eligibleSeats.includes(0) && pending.decisions[0] === undefined;
+      const humanHasVisiblePrompt = computeHumanClaimOptions(gameState).length > 0;
       const timer = window.setTimeout(
         () => {
           setGameState((prev) => {
@@ -576,15 +640,19 @@ export function useMahjongController() {
             const p = next.pendingRobKong!;
             for (const s of p.eligibleSeats) {
               if (!next.players[s]!.isHuman && p.decisions[s] === undefined) {
-                showToast(`${SEAT_PROFILES[s].name} 抢杠胡！`);
                 submitClaimDecision(next, s, { type: 'hu' });
-                if (next.phase !== 'awaiting_rob_kong') break;
+                if (next.phase !== 'awaiting_rob_kong') {
+                  if (next.roundResult?.winnerSeat === s) {
+                    showToast(`${SEAT_PROFILES[s].name} 抢杠胡！`);
+                  }
+                  break;
+                }
               }
             }
             return next;
           });
         },
-        humanWaiting ? 50 : delay
+        humanHasVisiblePrompt ? 50 : Math.min(delay, 350)
       );
       return () => window.clearTimeout(timer);
     }
@@ -647,26 +715,8 @@ export function useMahjongController() {
     ? getRemainingTileCountsForSeat(gameState, 0)
     : new Array<number>(34).fill(4);
 
-  const humanClaimOptions: ClaimDecision['type'][] = (() => {
-    if (!gameState) return [];
-    if (
-      gameState.phase === 'awaiting_claim' &&
-      gameState.pendingClaim &&
-      gameState.pendingClaim.eligibleSeats.includes(0) &&
-      gameState.pendingClaim.decisions[0] === undefined
-    ) {
-      return gameState.pendingClaim.optionsBySeat[0] ?? [];
-    }
-    if (
-      gameState.phase === 'awaiting_rob_kong' &&
-      gameState.pendingRobKong &&
-      gameState.pendingRobKong.eligibleSeats.includes(0) &&
-      gameState.pendingRobKong.decisions[0] === undefined
-    ) {
-      return ['hu', 'pass'];
-    }
-    return [];
-  })();
+  const humanClaimOptions: ClaimDecision['type'][] =
+    computeHumanClaimOptions(gameState);
 
   const handleHumanTileClick = useCallback(
     (tileId: TileId) => {

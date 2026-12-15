@@ -24,6 +24,8 @@ import type {
   GameState,
   LegalTurnActions,
   MatchConfig,
+  PendingClaim,
+  PendingRobKong,
   PlayerState,
   RoundResult,
   ScoreEvent,
@@ -358,7 +360,7 @@ export function submitClaimDecision(
     }
     pending.decisions[seat] = decision;
 
-    if (pending.eligibleSeats.every((s) => pending.decisions[s] !== undefined)) {
+    if (canResolvePendingClaimNow(pending)) {
       resolvePendingClaim(state);
       runAutoAdvanceLoop(state);
     }
@@ -375,7 +377,7 @@ export function submitClaimDecision(
     }
     pending.decisions[seat] = decision.type;
 
-    if (pending.eligibleSeats.every((s) => pending.decisions[s] !== undefined)) {
+    if (canResolvePendingRobKongNow(pending)) {
       resolvePendingRobKong(state);
       runAutoAdvanceLoop(state);
     }
@@ -383,6 +385,84 @@ export function submitClaimDecision(
   }
 
   throw new Error(`当前阶段 ${state.phase} 不接受响应决策`);
+}
+
+/**
+ * 判断待响应窗口是否已满足“必胜先决”条件，可立即按 胡 > 杠 > 碰 及逆时针近者优先截断结算，
+ * 避免较高优先级已定局时仍等待低优先级玩家（如 胡 等 碰/过）。
+ */
+function canResolvePendingClaimNow(pending: PendingClaim): boolean {
+  if (pending.eligibleSeats.every((s) => pending.decisions[s] !== undefined)) {
+    return true;
+  }
+
+  const seats = pending.eligibleSeats;
+
+  // 1. 若已有玩家选胡，且其逆时针前方不存在“未决策且可胡”的玩家，则胡牌立即成立
+  const decidedHuIdx = seats.findIndex((s) => pending.decisions[s]?.type === 'hu');
+  if (decidedHuIdx !== -1) {
+    const blockedByEarlierHu = seats
+      .slice(0, decidedHuIdx)
+      .some(
+        (s) =>
+          pending.decisions[s] === undefined &&
+          (pending.optionsBySeat[s]?.includes('hu') ?? false)
+      );
+    if (!blockedByEarlierHu) return true;
+  }
+
+  // 2. 若已有玩家选明杠，且所有未决策席位均不能胡、前方未决策席位不能明杠，则立即成立
+  const decidedKongIdx = seats.findIndex(
+    (s) => pending.decisions[s]?.type === 'exposed_kong'
+  );
+  if (decidedKongIdx !== -1) {
+    const anyUndecidedHu = seats.some(
+      (s) =>
+        pending.decisions[s] === undefined &&
+        (pending.optionsBySeat[s]?.includes('hu') ?? false)
+    );
+    const blockedByEarlierKong = seats
+      .slice(0, decidedKongIdx)
+      .some(
+        (s) =>
+          pending.decisions[s] === undefined &&
+          (pending.optionsBySeat[s]?.includes('exposed_kong') ?? false)
+      );
+    if (!anyUndecidedHu && !blockedByEarlierKong) return true;
+  }
+
+  // 3. 若已有玩家选碰，且所有未决策席位均不能胡或杠、前方未决策席位不能碰，则立即成立
+  const decidedPongIdx = seats.findIndex((s) => pending.decisions[s]?.type === 'pong');
+  if (decidedPongIdx !== -1) {
+    const anyUndecidedHigher = seats.some((s) => {
+      if (pending.decisions[s] !== undefined) return false;
+      const opts = pending.optionsBySeat[s] ?? [];
+      return opts.includes('hu') || opts.includes('exposed_kong');
+    });
+    const blockedByEarlierPong = seats
+      .slice(0, decidedPongIdx)
+      .some(
+        (s) =>
+          pending.decisions[s] === undefined &&
+          (pending.optionsBySeat[s]?.includes('pong') ?? false)
+      );
+    if (!anyUndecidedHigher && !blockedByEarlierPong) return true;
+  }
+
+  return false;
+}
+
+function canResolvePendingRobKongNow(pending: PendingRobKong): boolean {
+  if (pending.eligibleSeats.every((s) => pending.decisions[s] !== undefined)) {
+    return true;
+  }
+  const huIdx = pending.eligibleSeats.findIndex(
+    (s) => pending.decisions[s] === 'hu'
+  );
+  if (huIdx === -1) return false;
+  return pending.eligibleSeats
+    .slice(0, huIdx)
+    .every((s) => pending.decisions[s] !== undefined);
 }
 
 function executeDiscard(

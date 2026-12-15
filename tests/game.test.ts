@@ -568,4 +568,63 @@ describe('对局状态机核心规则验证', () => {
     expect(stateTing.roundResult?.totalRoundDeltas).toEqual([-37, -2, -4, 43]);
     expect(stateTing.players.map((p) => p.score)).toEqual([-37, -2, -4, 43]);
   });
+
+  it('胡优先于碰直接截断：当他家选胡且无更近胡家时，立即结算胡牌，无需等待可碰玩家点过', () => {
+    const state = setupCustomRound({
+      dealerSeat: 3,
+      hands: [
+        // 座位0 手里有两张 7条，未报听（可碰）
+        [W(1), W(2), W(3), P(1), P(2), P(3), S(1), S(2), S(3), SOUTH, SOUTH, S(7), S(7)],
+        [W(4), W(5), W(6), P(4), P(5), P(6), S(4), S(5), S(6), WEST, WEST, WEST, NORTH],
+        // 座位2 已报听，单听 7条（可胡）
+        [W(7), W(8), W(9), P(7), P(8), P(9), S(4), S(5), S(6), ZHONG, ZHONG, ZHONG, S(7)],
+        // 座位3 打出 7条
+        [W(1), W(2), W(3), P(1), P(2), P(3), S(1), S(2), S(3), EAST, EAST, EAST, BAI, S(7)],
+      ],
+    });
+    state.players[2]!.isTing = true;
+    state.players[2]!.tingAnalysis = {
+      structuralWaits: [S(7)],
+      selfDrawWaits: [S(7)],
+      discardWaits: [S(7)],
+      canDeclareTing: true,
+    };
+
+    const s7Id = state.players[3]!.hand.find((id) => tileKindOf(id) === S(7))!;
+    applyTurnAction(state, 3, { type: 'discard', tileId: s7Id });
+
+    expect(state.phase).toBe('awaiting_claim');
+    expect(state.pendingClaim?.eligibleSeats).toEqual([0, 2]);
+    expect(state.pendingClaim?.optionsBySeat[0]).toEqual(['pong', 'pass']);
+    expect(state.pendingClaim?.optionsBySeat[2]).toEqual(['hu', 'pass']);
+
+    // 即使座位0尚未提交碰/过决策，座位2一旦选胡立刻截断结算
+    submitClaimDecision(state, 2, { type: 'hu' });
+    expect(state.phase).toBe('round_over');
+    expect(state.roundResult?.winnerSeat).toBe(2);
+    expect(state.pendingClaim).toBeNull();
+  });
+
+  it('多人可胡时，逆时针最近的可胡玩家一旦选胡立即截胡结算，无需等待更远家', () => {
+    const state = setupCustomRound({
+      dealerSeat: 0,
+      hands: [
+        [W(1), W(2), W(3), P(4), P(5), P(6), S(1), S(2), S(3), EAST, EAST, SOUTH, WEST, S(9)],
+        [W(4), W(5), W(6), P(1), P(2), P(3), S(4), S(5), S(6), SOUTH, SOUTH, NORTH, NORTH],
+        [W(7), W(8), W(9), P(7), P(8), P(9), S(1), S(2), S(3), WEST, WEST, WEST, S(9)],
+        [W(1), W(2), W(3), P(1), P(2), P(3), S(4), S(5), S(6), ZHONG, ZHONG, ZHONG, S(9)],
+      ],
+    });
+    state.players[2]!.isTing = true;
+    state.players[3]!.isTing = true;
+
+    const s9Id = state.players[0]!.hand.find((id) => tileKindOf(id) === S(9))!;
+    applyTurnAction(state, 0, { type: 'discard', tileId: s9Id });
+    expect(state.pendingClaim?.eligibleSeats).toEqual([2, 3]);
+
+    // 较近的座位2率先选胡 -> 无需等待座位3，直接结算
+    submitClaimDecision(state, 2, { type: 'hu' });
+    expect(state.phase).toBe('round_over');
+    expect(state.roundResult?.winnerSeat).toBe(2);
+  });
 });
