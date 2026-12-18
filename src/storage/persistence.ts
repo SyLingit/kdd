@@ -12,6 +12,8 @@ import {
 
 export const MIN_INITIAL_SCORE = 200;
 export const MAX_RECENT_ROUNDS = 32;
+export const MAX_PLAYER_NAME_LENGTH = 7;
+export const DEFAULT_PLAYER_NAME = '你（主家）';
 
 export const STORAGE_KEYS = {
   matchPrefs: 'kdd_match_prefs_v2',
@@ -19,6 +21,7 @@ export const STORAGE_KEYS = {
   playerLedger: 'kdd_player_ledger_v2',
   careerProfiles: 'kdd_career_profiles_v2',
   recentRounds: 'kdd_recent_rounds_v2',
+  playerName: 'kdd_player_name_v2',
   legacyCareerStatsV1: 'kdd_career_stats_v1',
 } as const;
 
@@ -560,4 +563,29 @@ export function saveSavedMatch(
 
 export function clearSavedMatch(storage?: Storage | null): void {
   safeRemove(STORAGE_KEYS.savedMatch, storage);
+}
+
+// ---------------------------------------------------------------------------
+// 6. 自定义玩家昵称 / ID (kdd_player_name_v2)
+// ---------------------------------------------------------------------------
+
+/**
+ * 规范化玩家自定义 ID：去除首尾空白与换行，按 Unicode 码点截断至最多 7 字，空值回退默认名称。
+ */
+export function normalizePlayerName(raw: string): string {
+  const cleaned = raw.trim().replace(/[\r\n]+/g, '');
+  if (!cleaned) return DEFAULT_PLAYER_NAME;
+  return Array.from(cleaned).slice(0, MAX_PLAYER_NAME_LENGTH).join('');
+}
+
+export function loadPlayerName(storage?: Storage | null): string {
+  const raw = safeReadJson<string>(STORAGE_KEYS.playerName, storage);
+  if (typeof raw !== 'string') return DEFAULT_PLAYER_NAME;
+  return normalizePlayerName(raw);
+}
+
+export function savePlayerName(name: string, storage?: Storage | null): string {
+  const normalized = normalizePlayerName(name);
+  safeWriteJson(STORAGE_KEYS.playerName, normalized, storage);
+  return normalized;
 }

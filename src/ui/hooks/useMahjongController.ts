@@ -35,6 +35,7 @@ import {
   createDefaultAllSeatCareerStats,
   loadMatchPreferences,
   loadPlayerLedger,
+  loadPlayerName,
   loadRecentRounds,
   loadSavedMatch,
   loadSeatCareerStats,
@@ -42,6 +43,7 @@ import {
   resetLedgerUniform,
   saveMatchPreferences,
   savePlayerLedger,
+  savePlayerName,
   saveRecentRounds,
   saveSavedMatch,
   saveSeatCareerStats,
@@ -49,7 +51,11 @@ import {
 } from '../../storage/persistence.ts';
 import type { EffectKind, TableEffectEvent } from '../components/EffectOverlay.tsx';
 import type { FloatingScoreDelta } from '../components/PlayerSeat.tsx';
-import { PATTERN_LABELS, SEAT_PROFILES } from '../constants/players.ts';
+import {
+  PATTERN_LABELS,
+  SEAT_PROFILES,
+  setHumanDisplayName,
+} from '../constants/players.ts';
 
 export type PlaySpeed = 'slow' | 'normal' | 'fast';
 
@@ -218,6 +224,9 @@ export function useMahjongController() {
   );
   const [playerLedger, setPlayerLedger] = useState<PlayerLedger>(() =>
     loadPlayerLedger()
+  );
+  const [humanName, setHumanNameState] = useState<string>(() =>
+    setHumanDisplayName(loadPlayerName())
   );
   const [seatCareerStats, setSeatCareerStats] = useState<AllSeatCareerStats>(
     () => loadSeatCareerStats()
@@ -1039,6 +1048,14 @@ export function useMahjongController() {
     [playerLedger, applyLedgerAdjustment]
   );
 
+  const updateHumanName = useCallback((rawName: string): string => {
+    audioManager.playUiClick();
+    const saved = savePlayerName(rawName);
+    setHumanDisplayName(saved);
+    setHumanNameState(saved);
+    return saved;
+  }, []);
+
   const resetCareerStats = useCallback(() => {
     audioManager.playUiClick();
     setCareerStats(DEFAULT_STATS);
@@ -1068,6 +1085,8 @@ export function useMahjongController() {
     matchPrefs,
     saveMatchPrefs,
     playerLedger,
+    humanName,
+    updateHumanName,
     resetAllScores,
     setPlayerBalances,
     seatCareerStats,

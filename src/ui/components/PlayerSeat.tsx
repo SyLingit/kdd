@@ -49,6 +49,7 @@ export function PlayerSeat({
   const uid = useId().replace(/:/g, '');
   const profile = SEAT_PROFILES[player.seat as SeatIndex];
   const windLabel = WIND_LABELS[player.wind];
+  const isLongName = Array.from(profile.name).length >= 5;
 
   if (layout === 'vertical') {
     return (
@@ -91,7 +92,11 @@ export function PlayerSeat({
         </div>
 
         {/* 下挂中式尖角牌匾姓名积分卡 */}
-        <div className="relative mt-1 min-w-[68px] lg:min-w-[86px] [@media(max-height:500px)]:min-w-[64px] px-2 lg:px-3 py-0.5 lg:py-1 text-center drop-shadow-[0_3px_6px_rgba(58,36,12,0.28)]">
+        <div
+          className={`relative mt-1 min-w-[68px] lg:min-w-[86px] [@media(max-height:500px)]:min-w-[64px] ${
+            isLongName ? 'px-3 lg:px-3.5' : 'px-2.5 lg:px-3'
+          } py-0.5 lg:py-1 text-center drop-shadow-[0_3px_6px_rgba(58,36,12,0.28)]`}
+        >
           <svg
             viewBox="0 0 120 48"
             preserveAspectRatio="none"
@@ -105,13 +110,13 @@ export function PlayerSeat({
               </linearGradient>
             </defs>
             <path
-              d="M12 4 H108 L116 24 L108 44 H12 L4 24 Z"
+              d="M9 4 H111 L117 24 L111 44 H9 L3 24 Z"
               fill={`url(#vp-${uid})`}
               stroke={isActiveTurn ? '#d99b26' : '#c29e5a'}
               strokeWidth="2.2"
             />
             <path
-              d="M15 8 H105 L111 24 L105 40 H15 L9 24 Z"
+              d="M12 8 H108 L113 24 L108 40 H12 L7 24 Z"
               fill="none"
               stroke="#fffdf5"
               strokeWidth="1"
@@ -119,7 +124,13 @@ export function PlayerSeat({
             />
           </svg>
           <div className="relative z-10 leading-tight">
-            <div className="text-[10px] lg:text-[11px] font-bold text-[#3b2713] truncate max-w-[60px] lg:max-w-[76px] mx-auto">
+            <div
+              className={`font-bold text-[#3b2713] whitespace-nowrap mx-auto ${
+                isLongName
+                  ? 'text-[9px] lg:text-[10px] [@media(max-height:500px)]:text-[8.5px] tracking-[-0.03em]'
+                  : 'text-[10px] lg:text-[11px] [@media(max-height:500px)]:text-[9.5px]'
+              }`}
+            >
               {profile.name}
             </div>
             <ScoreText score={player.score} vertical />
@@ -186,7 +197,7 @@ export function PlayerSeat({
       {/* 名称、积分、报听标识 */}
       <div className="min-w-0 flex-1 pl-2">
         <div className="flex items-center gap-1">
-          <span className="text-[11px] sm:text-xs font-bold text-[#3b2713] truncate max-w-[78px]">
+          <span className="text-[11px] sm:text-xs font-bold text-[#3b2713] truncate max-w-[98px]">
             {profile.name}
           </span>
           {player.isTing && (

@@ -27,6 +27,7 @@ import { SEAT_PROFILES } from '../constants/players.ts';
 import type { CareerStats, PlaySpeed } from '../hooks/useMahjongController.ts';
 
 interface LobbyScreenProps {
+  humanName: string;
   careerStats: CareerStats;
   matchPrefs: MatchPreferences;
   playerLedger: PlayerLedger;
@@ -39,6 +40,7 @@ interface LobbyScreenProps {
   onChangeCameraPreset: (p: CameraPreset) => void;
   onStartMatch: (circles: 1 | 2 | 4 | null, rules: MatchRulesConfig) => void;
   onResumeMatch: () => void;
+  onUpdateHumanName: (rawName: string) => string;
   onResetAllScores: (initialAmount: number) => void;
   onSaveCustomBalances: (
     balances: [number, number, number, number],
@@ -48,6 +50,7 @@ interface LobbyScreenProps {
 }
 
 export function LobbyScreen({
+  humanName,
   careerStats,
   matchPrefs,
   playerLedger,
@@ -60,6 +63,7 @@ export function LobbyScreen({
   onChangeCameraPreset,
   onStartMatch,
   onResumeMatch,
+  onUpdateHumanName,
   onResetAllScores,
   onSaveCustomBalances,
   onResetStats,
@@ -104,10 +108,6 @@ export function LobbyScreen({
     };
   }, []);
 
-  const humanRounds = seatCareerStats[0].totalRounds || careerStats.totalRounds;
-  const humanWins = seatCareerStats[0].wins || careerStats.humanWins;
-  const winRate =
-    humanRounds > 0 ? Math.round((humanWins / humanRounds) * 100) : 0;
   const humanBalance = playerLedger.balances[0];
 
   const savedProgressText = savedMatch
@@ -133,9 +133,8 @@ export function LobbyScreen({
       <div className="relative z-10 w-full max-w-5xl mx-auto flex items-center justify-between gap-2 pt-1">
         <OrnateAvatarBadge
           avatar={SEAT_PROFILES[0].avatar}
-          name={SEAT_PROFILES[0].name}
+          name={humanName}
           balance={humanBalance}
-          winRate={winRate}
           onClick={() => {
             audioManager.playUiClick();
             setShowScoreReset(true);
@@ -256,6 +255,8 @@ export function LobbyScreen({
       {showScoreReset && (
         <ScoreResetModal
           ledger={playerLedger}
+          humanName={humanName}
+          onSaveHumanName={onUpdateHumanName}
           onResetAllUniform={onResetAllScores}
           onSaveCustomBalances={onSaveCustomBalances}
           onClose={() => setShowScoreReset(false)}

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createMatch } from '../src/engine/index.ts';
 import {
+  DEFAULT_PLAYER_NAME,
+  MAX_PLAYER_NAME_LENGTH,
   MAX_RECENT_ROUNDS,
   MIN_INITIAL_SCORE,
   STORAGE_KEYS,
@@ -10,12 +12,15 @@ import {
   createDefaultAllSeatCareerStats,
   loadMatchPreferences,
   loadPlayerLedger,
+  loadPlayerName,
   loadRecentRounds,
   loadSavedMatch,
   loadSeatCareerStats,
+  normalizePlayerName,
   resetLedgerUniform,
   saveMatchPreferences,
   savePlayerLedger,
+  savePlayerName,
   saveRecentRounds,
   saveSavedMatch,
   saveSeatCareerStats,
@@ -278,5 +283,24 @@ describe('2.0 本地持久化存储层（账本 / 存档 / 32把历史 / 四家�
     expect(loaded.rules.additiveBonuses.luxurySevenPairs).toBe(80);
     expect(loaded.rules.allowDealerStreak).toBe(false);
     expect(loaded.rules.baoExposedKongBeforeTing).toBe(true);
+  });
+
+  it('自定义玩家昵称：支持持久化、首尾去空、严格上限 7 字与空值回退默认', () => {
+    const store = createMemoryStorage();
+    expect(loadPlayerName(store)).toBe(DEFAULT_PLAYER_NAME);
+    expect(MAX_PLAYER_NAME_LENGTH).toBe(7);
+
+    // 刚好 7 个汉字完整保留
+    expect(savePlayerName(' 山西扣点麻将王 ', store)).toBe('山西扣点麻将王');
+    expect(loadPlayerName(store)).toBe('山西扣点麻将王');
+
+    // 超出 7 字严格截断
+    expect(normalizePlayerName('一二三四五六七八九')).toBe('一二三四五六七');
+    expect(savePlayerName('太原茶室大掌柜二', store)).toBe('太原茶室大掌柜');
+    expect(loadPlayerName(store)).toBe('太原茶室大掌柜');
+
+    // 空字符串或全空白回退默认值
+    expect(savePlayerName('   \n  ', store)).toBe(DEFAULT_PLAYER_NAME);
+    expect(loadPlayerName(store)).toBe(DEFAULT_PLAYER_NAME);
   });
 });

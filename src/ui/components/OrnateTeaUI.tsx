@@ -284,20 +284,19 @@ export function OrnateAvatarBadge({
   avatar,
   name,
   balance,
-  winRate,
   onClick,
 }: {
   avatar: string;
   name: string;
   balance: number;
-  winRate: number;
   onClick?: () => void;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="relative inline-flex items-center cursor-pointer select-none group text-left pl-10 sm:pl-11 pr-4 py-1.5 rounded-full transition-all hover:brightness-105 active:scale-[0.99]"
+      title="点击修改个人昵称或管理积分"
+      className="relative inline-flex items-center cursor-pointer select-none group text-left min-w-[116px] sm:min-w-[128px] pl-10 sm:pl-11 pr-3.5 sm:pr-4 py-1.5 rounded-full transition-all hover:brightness-105 active:scale-[0.99]"
       style={{
         background:
           'linear-gradient(180deg, #fffdf7 0%, #f7edd9 62%, #ebd9b8 100%)',
@@ -321,25 +320,37 @@ export function OrnateAvatarBadge({
         />
       </span>
 
-      <div className="pl-2 leading-tight">
-        <div className="text-xs sm:text-sm font-black text-[#3b2713]">
-          {name}
+      <div className="pl-2 leading-tight flex items-center gap-2">
+        <div>
+          <div className="text-xs sm:text-sm font-black text-[#3b2713] whitespace-nowrap">
+            {name}
+          </div>
+          <div className="mt-0.5 flex items-center gap-1 text-[11px] sm:text-xs tabular-nums">
+            <TeaIcon name="coin" className="w-3.5 h-3.5 shrink-0" />
+            <span
+              className={
+                balance < 0
+                  ? 'text-rose-700 font-black'
+                  : 'text-[#9a5c14] font-black'
+              }
+            >
+              {balance}
+            </span>
+          </div>
         </div>
-        <div className="mt-0.5 flex items-center gap-1 text-[11px] text-[#6b5134] tabular-nums">
-          <TeaIcon name="coin" className="w-3.5 h-3.5 shrink-0" />
-          <span>余额</span>
-          <span
-            className={
-              balance < 0
-                ? 'text-rose-700 font-black'
-                : 'text-[#9a5c14] font-black'
-            }
-          >
-            {balance}
-          </span>
-          <span>·</span>
-          <span>胜率 {winRate}%</span>
-        </div>
+        <svg
+          viewBox="0 0 16 16"
+          fill="none"
+          aria-hidden="true"
+          className="w-3.5 h-3.5 text-[#9e6e24]/65 group-hover:text-[#7a4b10] transition-colors shrink-0"
+        >
+          <path
+            d="M11.7 2.3a1.4 1.4 0 0 1 2 2L5.6 12.4l-2.9.8.8-2.9 8.2-8Z"
+            stroke="currentColor"
+            strokeWidth="1.35"
+            strokeLinejoin="round"
+          />
+        </svg>
       </div>
     </button>
   );

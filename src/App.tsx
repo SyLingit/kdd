@@ -13,6 +13,7 @@ export function App() {
         <TableScreen controller={controller} />
       ) : (
         <LobbyScreen
+          humanName={controller.humanName}
           careerStats={controller.careerStats}
           matchPrefs={controller.matchPrefs}
           playerLedger={controller.playerLedger}
@@ -25,6 +26,7 @@ export function App() {
           onChangeCameraPreset={controller.setCameraPreset}
           onStartMatch={controller.startMatch}
           onResumeMatch={controller.resumeSavedMatch}
+          onUpdateHumanName={controller.updateHumanName}
           onResetAllScores={controller.resetAllScores}
           onSaveCustomBalances={controller.setPlayerBalances}
           onResetStats={controller.resetCareerStats}

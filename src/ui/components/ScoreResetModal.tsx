@@ -1,11 +1,18 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { audioManager } from '../../audio/audioManager.ts';
 import type { SeatIndex } from '../../engine/types.ts';
-import { MIN_INITIAL_SCORE, type PlayerLedger } from '../../storage/persistence.ts';
+import {
+  DEFAULT_PLAYER_NAME,
+  MAX_PLAYER_NAME_LENGTH,
+  MIN_INITIAL_SCORE,
+  type PlayerLedger,
+} from '../../storage/persistence.ts';
 import { SEAT_PROFILES } from '../constants/players.ts';
 
 interface ScoreResetModalProps {
   ledger: PlayerLedger;
+  humanName: string;
+  onSaveHumanName: (rawName: string) => string;
   onResetAllUniform: (initialAmount: number) => void;
   onSaveCustomBalances: (
     balances: [number, number, number, number],
@@ -18,10 +25,14 @@ const PRESET_AMOUNTS = [200, 500, 1000, 2000] as const;
 
 export function ScoreResetModal({
   ledger,
+  humanName,
+  onSaveHumanName,
   onResetAllUniform,
   onSaveCustomBalances,
   onClose,
 }: ScoreResetModalProps) {
+  const [nameInput, setNameInput] = useState<string>(humanName);
+  const isComposingRef = useRef(false);
   const [uniformInput, setUniformInput] = useState<string>(
     String(ledger.initialDefaultScore)
   );
@@ -34,6 +45,26 @@ export function ScoreResetModal({
     ]
   );
   const [notice, setNotice] = useState<string | null>(null);
+  const [nameNotice, setNameNotice] = useState<string | null>(null);
+
+  const charCount = Array.from(nameInput.trim()).length;
+
+  const clampDraftName = (raw: string) =>
+    Array.from(raw.replace(/[\r\n]+/g, ''))
+      .slice(0, MAX_PLAYER_NAME_LENGTH)
+      .join('');
+
+  const handleSaveName = () => {
+    const saved = onSaveHumanName(nameInput);
+    setNameInput(saved);
+    setNameNotice(`已更新玩家 ID 为「${saved}」`);
+  };
+
+  const handleResetDefaultName = () => {
+    const saved = onSaveHumanName(DEFAULT_PLAYER_NAME);
+    setNameInput(saved);
+    setNameNotice(`已恢复默认 ID「${saved}」`);
+  };
 
   const parsedUniform = Number(uniformInput);
   const isUniformValid =
@@ -78,7 +109,7 @@ export function ScoreResetModal({
         <div className="shrink-0 px-4 py-2.5 border-b border-amber-400/35 flex items-center justify-between mahjong-wood-frame">
           <div>
             <h2 className="text-base sm:text-lg font-black text-amber-200">
-              积分账户管理 · 重置与调分
+              个人档案 · 昵称与积分
             </h2>
           </div>
           <button
@@ -94,6 +125,79 @@ export function ScoreResetModal({
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-3 text-xs sm:text-sm">
+          {/* 0. 自定义玩家 ID（最多 7 字） */}
+          <div className="rounded-xl bg-emerald-950/75 border border-amber-400/25 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-black text-amber-300">
+                自定义玩家 ID（最多 {MAX_PLAYER_NAME_LENGTH} 字）
+              </span>
+              <span
+                className={`text-[11px] font-bold tabular-nums ${
+                  charCount > MAX_PLAYER_NAME_LENGTH
+                    ? 'text-rose-300'
+                    : 'text-emerald-200/75'
+                }`}
+              >
+                {charCount}/{MAX_PLAYER_NAME_LENGTH}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <img
+                src={SEAT_PROFILES[0].avatar}
+                alt={humanName}
+                className="w-8 h-8 rounded-full object-cover border border-amber-300/60 shrink-0"
+              />
+              <input
+                type="text"
+                value={nameInput}
+                placeholder={`输入昵称（最多${MAX_PLAYER_NAME_LENGTH}字）`}
+                onCompositionStart={() => {
+                  isComposingRef.current = true;
+                }}
+                onCompositionEnd={(e) => {
+                  isComposingRef.current = false;
+                  setNameInput(clampDraftName(e.currentTarget.value));
+                  setNameNotice(null);
+                }}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setNameInput(
+                    isComposingRef.current ? val : clampDraftName(val)
+                  );
+                  setNameNotice(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !isComposingRef.current) {
+                    e.preventDefault();
+                    handleSaveName();
+                  }
+                }}
+                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-black/40 border border-amber-400/40 text-amber-100 font-bold text-xs sm:text-sm focus:outline-none focus:border-amber-300"
+              />
+              <button
+                type="button"
+                onClick={handleSaveName}
+                className="gold-btn px-3 py-1.5 rounded-lg text-xs font-black cursor-pointer shrink-0"
+              >
+                保存昵称
+              </button>
+            </div>
+            <div className="flex items-center justify-between gap-2 min-h-[16px]">
+              <span className="text-[11px] text-emerald-300">
+                {nameNotice ?? ''}
+              </span>
+              {humanName !== DEFAULT_PLAYER_NAME && (
+                <button
+                  type="button"
+                  onClick={handleResetDefaultName}
+                  className="text-[11px] text-amber-200/80 hover:text-amber-100 underline cursor-pointer"
+                >
+                  恢复默认
+                </button>
+              )}
+            </div>
+          </div>
+
           {/* 1. 全员统一重设初始积分 */}
           <div className="rounded-xl bg-emerald-950/75 border border-amber-400/25 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
