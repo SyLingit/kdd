@@ -123,7 +123,7 @@ describe('计分规则与经典算例校验', () => {
   });
 
   it('未报听点炮一包三（包胡包杠）：点炮者一人包赔他家本局全部杠分（复现用户截图算例）', () => {
-    // 座位1（晋商老陈）明杠5点得 +15（三家各付5），之后座位3（白掌柜）未报听点炮座位2（玉兰姐姐，胡26）
+    // 座位1（晋商老左）明杠5点得 +15（三家各付5），之后座位3（白掌柜）未报听点炮座位2（玉兰姐姐，胡26）
     const k1 = calculateKongSettlement(1, 4, 'exposed_kong', 0); // 4 = 五万(5点) -> [-5, +15, -5, -5]
     const rec = reconcileKongSettlementForBao([k1.event], 3, k1.deltas);
     expect(rec.finalKongDeltas).toEqual([0, 15, 0, -15]);

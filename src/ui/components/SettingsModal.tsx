@@ -116,7 +116,7 @@ export function SettingsModal({
               <div className="flex items-center gap-1.5 flex-wrap">
                 {([
                   [0, '你'],
-                  [1, '老陈'],
+                  [1, '老左'],
                   [2, '玉兰'],
                   [3, '白掌柜'],
                 ] as const).map(([seatIdx, label]) => (

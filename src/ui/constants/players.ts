@@ -13,7 +13,7 @@ export interface SeatProfile {
 
 export const SEAT_PROFILES: Record<SeatIndex, SeatProfile> = {
   0: { seat: 0, name: '你（主家）', title: '太原雀神', avatar: avatarPlayer },
-  1: { seat: 1, name: '晋商老陈', title: '茶道名家', avatar: avatarAi1 },
+  1: { seat: 1, name: '晋商老左', title: '茶道名家', avatar: avatarAi1 },
   2: { seat: 2, name: '玉兰姐姐', title: '雅室常客', avatar: avatarAi2 },
   3: { seat: 3, name: '白掌柜', title: '老街掌柜', avatar: avatarAi3 },
 };
