@@ -17,10 +17,14 @@ interface PlayerSeatProps {
   onClick?: () => void;
 }
 
-function ScoreText({ score }: { score: number }) {
+function ScoreText({ score, vertical = false }: { score: number; vertical?: boolean }) {
   return (
     <div
-      className={`text-xs sm:text-sm font-black tabular-nums leading-tight ${
+      className={`${
+        vertical
+          ? 'text-[11px] lg:text-sm [@media(max-height:500px)]:text-[11px]'
+          : 'text-xs sm:text-sm'
+      } font-black tabular-nums leading-tight ${
         score > 0
           ? 'text-[#9e5508]'
           : score < 0
@@ -56,7 +60,7 @@ export function PlayerSeat({
       >
         {/* 圆形双金边肖像 */}
         <div
-          className={`relative w-11 h-11 sm:w-14 sm:h-14 rounded-full p-[2.5px] shadow-lg transition-all ${
+          className={`relative w-10 h-10 lg:w-[52px] lg:h-[52px] [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9 rounded-full p-[2px] shadow-lg transition-all ${
             isActiveTurn
               ? 'ring-2 ring-[#fcd34d] shadow-[0_0_18px_rgba(251,191,36,0.75)]'
               : ''
@@ -71,23 +75,23 @@ export function PlayerSeat({
             alt={profile.name}
             className="w-full h-full rounded-full object-cover border border-[#fffbeb]"
           />
-          <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 sm:w-[18px] sm:h-[18px] rounded-full bg-[#1f7a55] border border-[#f5dfa1] text-[9px] font-black text-[#fffbeb] flex items-center justify-center shadow">
+          <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 lg:w-[18px] lg:h-[18px] rounded-full bg-[#1f7a55] border border-[#f5dfa1] text-[8px] lg:text-[9px] font-black text-[#fffbeb] flex items-center justify-center shadow">
             {windLabel}
           </span>
           {isDealer && (
-            <span className="absolute -top-1 -left-1 px-1 py-[1px] rounded-full bg-gradient-to-b from-amber-300 to-amber-600 text-[9px] font-black text-amber-950 border border-amber-100 shadow leading-none">
+            <span className="absolute -top-1 -left-1 px-1 py-[1px] rounded-full bg-gradient-to-b from-amber-300 to-amber-600 text-[8px] lg:text-[9px] font-black text-amber-950 border border-amber-100 shadow leading-none">
               庄
             </span>
           )}
           {player.isTing && (
-            <span className="absolute -top-1 -right-1 px-1 py-[1px] rounded-full bg-gradient-to-r from-red-600 to-amber-600 text-[9px] font-black text-white border border-amber-200/80 leading-none shadow">
+            <span className="absolute -top-1 -right-1 px-1 py-[1px] rounded-full bg-gradient-to-r from-red-600 to-amber-600 text-[8px] lg:text-[9px] font-black text-white border border-amber-200/80 leading-none shadow">
               听
             </span>
           )}
         </div>
 
         {/* 下挂中式尖角牌匾姓名积分卡 */}
-        <div className="relative -mt-1.5 min-w-[78px] sm:min-w-[90px] px-3 py-1 text-center drop-shadow-[0_3px_6px_rgba(58,36,12,0.28)]">
+        <div className="relative -mt-1.5 min-w-[68px] lg:min-w-[86px] [@media(max-height:500px)]:min-w-[64px] px-2 lg:px-3 py-0.5 lg:py-1 text-center drop-shadow-[0_3px_6px_rgba(58,36,12,0.28)]">
           <svg
             viewBox="0 0 120 48"
             preserveAspectRatio="none"
@@ -115,10 +119,10 @@ export function PlayerSeat({
             />
           </svg>
           <div className="relative z-10 leading-tight">
-            <div className="text-[10px] sm:text-[11px] font-bold text-[#3b2713] truncate max-w-[76px]">
+            <div className="text-[10px] lg:text-[11px] font-bold text-[#3b2713] truncate max-w-[60px] lg:max-w-[76px] mx-auto">
               {profile.name}
             </div>
-            <ScoreText score={player.score} />
+            <ScoreText score={player.score} vertical />
           </div>
         </div>
 

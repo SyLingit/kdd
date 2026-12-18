@@ -305,13 +305,14 @@ export function TableScreen({ controller }: TableScreenProps) {
             />
           </div>
 
-          <div className="pointer-events-auto absolute left-1 sm:left-3 bottom-1">
+          <div className="pointer-events-auto absolute left-0 sm:left-2 bottom-0.5 sm:bottom-1">
             <PlayerSeat
               player={p0}
               isDealer={gameState.dealerSeat === 0}
               isActiveTurn={activeSeat === 0}
               floatingDelta={seatFloatingDeltas[0] ?? null}
               compact
+              layout="vertical"
               onClick={() => openProfile(0)}
             />
           </div>
