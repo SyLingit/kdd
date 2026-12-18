@@ -91,7 +91,7 @@ export function PlayerSeat({
         </div>
 
         {/* 下挂中式尖角牌匾姓名积分卡 */}
-        <div className="relative -mt-1.5 min-w-[68px] lg:min-w-[86px] [@media(max-height:500px)]:min-w-[64px] px-2 lg:px-3 py-0.5 lg:py-1 text-center drop-shadow-[0_3px_6px_rgba(58,36,12,0.28)]">
+        <div className="relative mt-1 min-w-[68px] lg:min-w-[86px] [@media(max-height:500px)]:min-w-[64px] px-2 lg:px-3 py-0.5 lg:py-1 text-center drop-shadow-[0_3px_6px_rgba(58,36,12,0.28)]">
           <svg
             viewBox="0 0 120 48"
             preserveAspectRatio="none"

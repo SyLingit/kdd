@@ -140,7 +140,7 @@ export function TableScreen({ controller }: TableScreenProps) {
       {/* 上层轻量 2D HUD 叠加层 */}
       <div className="pointer-events-none relative z-10 h-full w-full safe-table-pad flex flex-col justify-between">
         {/* 顶栏 */}
-        <div className="flex items-start justify-between gap-2 px-1 sm:px-2 pt-0.5">
+        <div className="relative flex items-start justify-between gap-2 px-1 sm:px-2 pt-0.5">
           <div className="pointer-events-auto flex items-center gap-1.5 flex-wrap">
             <OrnateCapsuleButton
               icon="home"
@@ -188,14 +188,14 @@ export function TableScreen({ controller }: TableScreenProps) {
             </OrnateCapsuleButton>
           </div>
 
-          <div className="pointer-events-auto">
+          <div className="pointer-events-auto absolute left-1/2 -translate-x-1/2 top-0.5">
             <PlayerSeat
               player={p2}
               isDealer={gameState.dealerSeat === 2}
               isActiveTurn={activeSeat === 2}
               floatingDelta={seatFloatingDeltas[2] ?? null}
               compact
-              layout="horizontal"
+              layout="vertical"
               onClick={() => openProfile(2)}
             />
           </div>
