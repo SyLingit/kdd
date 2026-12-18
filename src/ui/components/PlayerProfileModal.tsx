@@ -77,9 +77,6 @@ export function PlayerProfileModal({
                 <span className="px-1.5 py-0.5 rounded bg-emerald-950/90 border border-amber-400/40 text-[10px] font-bold text-amber-300">
                   {windLabel}位
                 </span>
-                <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/45 text-[10px] font-bold text-amber-200">
-                  {personality.label}
-                </span>
               </div>
               <p className="text-[11px] text-amber-100/75 truncate mt-0.5">
                 {personality.description}

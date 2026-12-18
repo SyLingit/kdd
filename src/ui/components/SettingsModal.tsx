@@ -14,9 +14,9 @@ interface SettingsModalProps {
 
 export function SettingsModal({
   speed,
-  cameraPreset,
+  cameraPreset: _cameraPreset,
   onChangeSpeed,
-  onChangeCameraPreset,
+  onChangeCameraPreset: _onChangeCameraPreset,
   onOpenScoreReset,
   onClose,
 }: SettingsModalProps) {
@@ -32,7 +32,6 @@ export function SettingsModal({
   const resetAll = () => {
     setAudio(audioManager.resetSettings());
     onChangeSpeed('normal');
-    onChangeCameraPreset('classic3d');
     audioManager.playUiClick();
   };
 
@@ -58,16 +57,25 @@ export function SettingsModal({
         <div className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-4 space-y-3 text-xs sm:text-sm">
           {/* 音效设置 */}
           <div className="rounded-xl bg-emerald-950/70 border border-amber-400/20 p-3 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-amber-100">麻将碰撞音效</span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => audioManager.testSfx()}
-                  className="px-2 py-0.5 rounded bg-emerald-800/80 border border-emerald-400/40 text-[11px] text-emerald-100 cursor-pointer"
-                >
-                  试听
-                </button>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="font-bold text-amber-100">真实麻将物理音效</span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {(['discard', 'pong', 'kong', 'hu'] as const).map((sample) => (
+                  <button
+                    key={sample}
+                    type="button"
+                    onClick={() => audioManager.testSfx(sample)}
+                    className="px-2 py-0.5 rounded bg-emerald-800/80 border border-emerald-400/40 text-[11px] text-emerald-100 cursor-pointer hover:bg-emerald-700"
+                  >
+                    {sample === 'discard'
+                      ? '出牌'
+                      : sample === 'pong'
+                        ? '碰'
+                        : sample === 'kong'
+                          ? '杠'
+                          : '胡'}
+                  </button>
+                ))}
                 <button
                   type="button"
                   onClick={() => updateAudio({ sfxEnabled: !audio.sfxEnabled })}
@@ -103,16 +111,24 @@ export function SettingsModal({
 
           {/* 语音播报设置 */}
           <div className="rounded-xl bg-emerald-950/70 border border-amber-400/20 p-3 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-amber-100">中文牌面语音播报</span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => audioManager.testVoice()}
-                  className="px-2 py-0.5 rounded bg-emerald-800/80 border border-emerald-400/40 text-[11px] text-emerald-100 cursor-pointer"
-                >
-                  试听
-                </button>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="font-bold text-amber-100">四人角色中文配音</span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {([
+                  [0, '你'],
+                  [1, '老陈'],
+                  [2, '玉兰'],
+                  [3, '白掌柜'],
+                ] as const).map(([seatIdx, label]) => (
+                  <button
+                    key={seatIdx}
+                    type="button"
+                    onClick={() => audioManager.testVoice(seatIdx)}
+                    className="px-2 py-0.5 rounded bg-emerald-800/80 border border-emerald-400/40 text-[11px] text-emerald-100 cursor-pointer hover:bg-emerald-700"
+                  >
+                    {label}
+                  </button>
+                ))}
                 <button
                   type="button"
                   onClick={() =>
@@ -148,7 +164,7 @@ export function SettingsModal({
             </div>
           </div>
 
-          {/* AI 节奏与 3D 视角 */}
+          {/* AI 节奏 */}
           <div className="rounded-xl bg-emerald-950/70 border border-amber-400/20 p-3 space-y-3">
             <div className="flex items-center justify-between">
               <span className="font-bold text-amber-100">AI 出牌节奏</span>
@@ -168,29 +184,6 @@ export function SettingsModal({
                     }`}
                   >
                     {sp === 'slow' ? '慢速' : sp === 'normal' ? '标准' : '极速'}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-amber-100">默认 3D 视角</span>
-              <div className="flex gap-1 bg-black/30 p-0.5 rounded-lg">
-                {(['classic3d', 'high3d'] as const).map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => {
-                      audioManager.playUiClick();
-                      onChangeCameraPreset(preset);
-                    }}
-                    className={`px-2.5 py-0.5 rounded-md text-xs font-bold cursor-pointer ${
-                      cameraPreset === preset
-                        ? 'bg-amber-400 text-amber-950'
-                        : 'text-emerald-100/80'
-                    }`}
-                  >
-                    {preset === 'classic3d' ? '经典3D' : '高俯3D'}
                   </button>
                 ))}
               </div>

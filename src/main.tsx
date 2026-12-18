@@ -2,6 +2,9 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App.tsx';
+import { preloadTileFaceAssets } from './scene3d/tileTextures.ts';
+
+void preloadTileFaceAssets();
 
 // 新版 Service Worker 激活后自动刷新一次，避免浏览器或 PWA 长期停留在旧版本缓存
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {

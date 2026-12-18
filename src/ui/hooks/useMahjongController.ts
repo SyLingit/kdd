@@ -66,15 +66,15 @@ export interface CareerStats {
 }
 
 const SPEED_DELAY_MS: Record<PlaySpeed, number> = {
-  slow: 550,
-  normal: 320,
-  fast: 140,
+  slow: 640,
+  normal: 430,
+  fast: 160,
 };
 
 const TING_AUTO_DELAY_MS: Record<PlaySpeed, number> = {
-  slow: 600,
-  normal: 440,
-  fast: 220,
+  slow: 660,
+  normal: 460,
+  fast: 240,
 };
 
 const STATS_KEY = 'kdd_career_stats_v1';
@@ -434,12 +434,12 @@ export function useMahjongController() {
     if (gameState.scoreEvents.length > prev.scoreEventCount) {
       const newEvents = gameState.scoreEvents.slice(prev.scoreEventCount);
       const lastEv = newEvents[newEvents.length - 1]!;
-      triggerScoreDeltas(lastEv.deltas);
 
       if (lastEv.type === 'kong') {
         handledActionAudio = true;
         audioManager.playKong(
-          lastEv.subType as 'exposed_kong' | 'concealed_kong' | 'added_kong'
+          lastEv.subType as 'exposed_kong' | 'concealed_kong' | 'added_kong',
+          lastEv.actorSeat
         );
         const label =
           lastEv.subType === 'concealed_kong'
@@ -450,14 +450,16 @@ export function useMahjongController() {
         triggerEffect(
           'kong',
           label,
-          `${SEAT_PROFILES[lastEv.actorSeat].name} · ${getTileName(lastEv.tileKind)} +${lastEv.deltas[lastEv.actorSeat]}`,
-          1.1
+          `${SEAT_PROFILES[lastEv.actorSeat].name} · ${getTileName(lastEv.tileKind)}`,
+          0
         );
       } else if (lastEv.type === 'hu') {
         handledActionAudio = true;
+        const roundDeltas = gameState.roundResult?.totalRoundDeltas ?? lastEv.deltas;
+        triggerScoreDeltas(roundDeltas);
         const isSelfDraw = lastEv.subType === 'self_draw';
         const isRobKong = Boolean(lastEv.isRobKong);
-        audioManager.playHu(isSelfDraw, isRobKong);
+        audioManager.playHu(isSelfDraw, isRobKong, lastEv.actorSeat);
         const title = isRobKong
           ? '抢杠胡'
           : isSelfDraw
@@ -469,10 +471,11 @@ export function useMahjongController() {
             ? 'self_draw'
             : 'hu';
         const baoHint = lastEv.subType === 'discard_bao' ? '一包三 ' : '';
+        const actorNet = roundDeltas[lastEv.actorSeat];
         triggerEffect(
           kind,
           title,
-          `${SEAT_PROFILES[lastEv.actorSeat].name} · ${baoHint}+${lastEv.deltas[lastEv.actorSeat]}`,
+          `${SEAT_PROFILES[lastEv.actorSeat].name} · ${baoHint}${actorNet >= 0 ? '+' : ''}${actorNet}`,
           1.7
         );
       }
@@ -487,7 +490,7 @@ export function useMahjongController() {
     ) {
       handledActionAudio = true;
       audioManager.playDrawRound();
-      triggerEffect('draw', '荒庄', '本局杠分作废，准备下一局', 0.4);
+      triggerEffect('draw', '荒庄', undefined, 0.4);
     }
 
     // 3. 碰牌事件
@@ -495,12 +498,12 @@ export function useMahjongController() {
       for (let s = 0; s < 4; s++) {
         if (pongCounts[s]! > prev.pongCounts[s]!) {
           handledActionAudio = true;
-          audioManager.playPong();
+          audioManager.playPong(s as SeatIndex);
           triggerEffect(
             'pong',
             '碰！',
             `${SEAT_PROFILES[s as SeatIndex].name}`,
-            0.7
+            0
           );
           break;
         }
@@ -514,14 +517,9 @@ export function useMahjongController() {
       gameState.lastDiscard.tileId !== prev.lastDiscardTileId
     ) {
       const d = gameState.lastDiscard;
-      audioManager.playDiscard(d.kind, d.isTingDiscard);
+      audioManager.playDiscard(d.kind, d.isTingDiscard, d.seat);
       if (d.isTingDiscard) {
-        triggerEffect(
-          'ting',
-          '报听',
-          `${SEAT_PROFILES[d.seat].name} · 扣牌锁手`,
-          0.95
-        );
+        triggerEffect('ting', '听', SEAT_PROFILES[d.seat].name, 0.95);
       }
       return;
     }
@@ -578,9 +576,50 @@ export function useMahjongController() {
         return nextProfiles;
       });
 
-      // 3. 追加最近 32 把简要战绩列表
+      // 3. 追加最近 32 把简要战绩列表（含 14 张胡牌牌型示意图）
+      let winningHandSnapshot:
+        | {
+            melds: Array<{
+              type: 'pong' | 'exposed_kong' | 'concealed_kong' | 'added_kong';
+              kind: number;
+            }>;
+            handKinds: number[];
+          }
+        | undefined;
+      if (r.outcome === 'hu' && r.winnerSeat !== null) {
+        const winner = gameState.players[r.winnerSeat];
+        const melds = winner.melds.map((m) => ({
+          type: m.type,
+          kind: m.kind,
+        }));
+        let standingIds = winner.hand;
+        if (r.isSelfDraw) {
+          if (winner.drawnTileId !== null) {
+            standingIds = winner.hand.filter((id) => id !== winner.drawnTileId);
+          } else if (r.winTile !== null) {
+            let skipped = false;
+            standingIds = winner.hand.filter((id) => {
+              if (!skipped && Math.floor(id / 4) === r.winTile) {
+                skipped = true;
+                return false;
+              }
+              return true;
+            });
+          }
+        }
+        const handKinds = standingIds
+          .map((id) => Math.floor(id / 4))
+          .sort((a, b) => a - b);
+        winningHandSnapshot = { melds, handKinds };
+      }
+
       setRecentRounds((prev) => {
-        const nextList = appendRecentRound(prev, r);
+        const nextList = appendRecentRound(
+          prev,
+          r,
+          Date.now(),
+          winningHandSnapshot
+        );
         saveRecentRounds(nextList);
         return nextList;
       });

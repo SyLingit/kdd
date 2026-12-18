@@ -53,6 +53,16 @@ export interface SeatCareerStats {
 
 export type AllSeatCareerStats = Record<SeatIndex, SeatCareerStats>;
 
+export interface HistoryMeldSnapshot {
+  type: 'pong' | 'exposed_kong' | 'concealed_kong' | 'added_kong';
+  kind: TileKind;
+}
+
+export interface WinningHandSnapshot {
+  melds: HistoryMeldSnapshot[];
+  handKinds: TileKind[];
+}
+
 export interface RoundHistoryEntry {
   id: string;
   timestamp: number;
@@ -72,6 +82,8 @@ export interface RoundHistoryEntry {
   humanDelta: number;
   winnerDelta: number;
   totalRoundDeltas: [number, number, number, number];
+  winningMelds?: HistoryMeldSnapshot[];
+  winningHandKinds?: TileKind[];
 }
 
 export interface SavedMatchSnapshot {
@@ -465,7 +477,8 @@ export function saveRecentRounds(
 export function appendRecentRound(
   current: readonly RoundHistoryEntry[],
   result: RoundResult,
-  timestamp = Date.now()
+  timestamp = Date.now(),
+  winningHand?: WinningHandSnapshot
 ): RoundHistoryEntry[] {
   const entry: RoundHistoryEntry = {
     id: `${timestamp}-${result.circleNumber}-${result.roundNumber}`,
@@ -487,6 +500,12 @@ export function appendRecentRound(
     winnerDelta:
       result.winnerSeat !== null ? result.totalRoundDeltas[result.winnerSeat] ?? 0 : 0,
     totalRoundDeltas: [...result.totalRoundDeltas] as [number, number, number, number],
+    ...(winningHand
+      ? {
+          winningMelds: winningHand.melds.map((m) => ({ ...m })),
+          winningHandKinds: [...winningHand.handKinds],
+        }
+      : {}),
   };
 
   return [entry, ...current].slice(0, MAX_RECENT_ROUNDS);

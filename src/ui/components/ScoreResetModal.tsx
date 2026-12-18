@@ -80,9 +80,6 @@ export function ScoreResetModal({
             <h2 className="text-base sm:text-lg font-black text-amber-200">
               积分账户管理 · 重置与调分
             </h2>
-            <p className="text-[11px] text-amber-100/75">
-              四家积分长期继承，最低初始 200 点，对局允许负分
-            </p>
           </div>
           <button
             type="button"
@@ -101,7 +98,7 @@ export function ScoreResetModal({
           <div className="rounded-xl bg-emerald-950/75 border border-amber-400/25 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="font-black text-amber-300">
-                全员统一重置初始积分（≥ {MIN_INITIAL_SCORE}）
+                全员统一重置初始积分
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -153,7 +150,7 @@ export function ScoreResetModal({
           <div className="rounded-xl bg-emerald-950/75 border border-amber-400/25 p-3 space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-black text-amber-300">
-                单人独立调整（可给指定玩家加扣分）
+                单人独立调整
               </span>
             </div>
             <div className="space-y-1.5">

@@ -155,13 +155,21 @@ describe('2.0 本地持久化存储层（账本 / 存档 / 32把历史 / 四家�
           dealerRotated: true,
           matchFinishedAfterRound: false,
         },
-        1000 + i
+        1000 + i,
+        i === 40
+          ? {
+              melds: [{ type: 'concealed_kong', kind: 0 }],
+              handKinds: [1, 2, 3, 10, 11, 12, 19, 20, 21, 27],
+            }
+          : undefined
       );
     }
     saveRecentRounds(list, store);
     const reloaded = loadRecentRounds(store);
     expect(reloaded.length).toBe(MAX_RECENT_ROUNDS);
     expect(reloaded[0]?.roundNumber).toBe(40);
+    expect(reloaded[0]?.winningMelds).toEqual([{ type: 'concealed_kong', kind: 0 }]);
+    expect(reloaded[0]?.winningHandKinds).toEqual([1, 2, 3, 10, 11, 12, 19, 20, 21, 27]);
     expect(reloaded[MAX_RECENT_ROUNDS - 1]?.roundNumber).toBe(9);
   });
 

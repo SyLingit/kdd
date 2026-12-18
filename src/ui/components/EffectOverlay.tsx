@@ -34,49 +34,62 @@ interface EffectOverlayProps {
 
 const EFFECT_STYLES: Record<
   EffectKind,
-  { textGradient: string; ringColor: string; particleCount: number; celebrate: boolean }
+  {
+    textGradient: string;
+    ringColor: string;
+    particleCount: number;
+    celebrate: boolean;
+    showRing: boolean;
+  }
 > = {
   pong: {
     textGradient: 'from-emerald-100 via-emerald-300 to-teal-400',
     ringColor: '#34d399',
-    particleCount: 28,
+    particleCount: 0,
     celebrate: false,
+    showRing: false,
   },
   kong: {
     textGradient: 'from-amber-100 via-amber-300 to-orange-500',
     ringColor: '#fbbf24',
-    particleCount: 42,
+    particleCount: 0,
     celebrate: false,
+    showRing: false,
   },
   ting: {
     textGradient: 'from-rose-100 via-amber-300 to-red-500',
     ringColor: '#f59e0b',
     particleCount: 44,
     celebrate: false,
+    showRing: true,
   },
   hu: {
     textGradient: 'from-yellow-100 via-amber-300 to-red-500',
     ringColor: '#fde047',
     particleCount: 75,
     celebrate: true,
+    showRing: true,
   },
   self_draw: {
     textGradient: 'from-yellow-50 via-amber-300 to-amber-500',
     ringColor: '#fcd34d',
     particleCount: 92,
     celebrate: true,
+    showRing: true,
   },
   rob_kong: {
     textGradient: 'from-rose-100 via-amber-200 to-rose-500',
     ringColor: '#fb7185',
     particleCount: 80,
     celebrate: true,
+    showRing: true,
   },
   draw: {
     textGradient: 'from-slate-100 via-emerald-200 to-teal-300',
     ringColor: '#94a3b8',
     particleCount: 20,
     celebrate: false,
+    showRing: true,
   },
 };
 
@@ -163,7 +176,9 @@ export function EffectOverlay({ effect }: EffectOverlayProps) {
         ? ['#6ee7b7', '#34d399', '#fde047', '#ffffff']
         : ['#fde047', '#fbbf24', '#f59e0b', '#fef3c7', '#34d399'];
 
-    ringRef.current = { radius: 22, alpha: 0.9, color: style.ringColor };
+    ringRef.current = style.showRing
+      ? { radius: 22, alpha: 0.9, color: style.ringColor }
+      : null;
 
     for (let i = 0; i < style.particleCount; i++) {
       const angle = Math.random() * Math.PI * 2;

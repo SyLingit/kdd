@@ -1,7 +1,8 @@
 import { useState } from 'react';
+import { TileFaceSvg } from '../../assets/tiles/TileFaceSvg.tsx';
 import { audioManager } from '../../audio/audioManager.ts';
 import { getTileName } from '../../engine/tiles.ts';
-import type { SeatIndex } from '../../engine/types.ts';
+import type { SeatIndex, TileKind } from '../../engine/types.ts';
 import type {
   AllSeatCareerStats,
   PlayerLedger,
@@ -31,6 +32,46 @@ function formatShortTime(ts: number): string {
   } catch {
     return '';
   }
+}
+
+function MiniHistoryTile({
+  kind,
+  faceDown = false,
+  highlightWin = false,
+}: {
+  kind: TileKind;
+  faceDown?: boolean;
+  highlightWin?: boolean;
+}) {
+  return (
+    <span
+      title={faceDown ? '暗牌' : getTileName(kind)}
+      className={`inline-flex items-center justify-center shrink-0 w-[19px] h-[27px] sm:w-[22px] sm:h-[30px] rounded-[2.5px] p-[1px] select-none ${
+        highlightWin ? 'ring-1.5 ring-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.65)]' : ''
+      }`}
+      style={
+        faceDown
+          ? {
+              background:
+                'linear-gradient(180deg, var(--theme-tile-back-light) 0%, var(--theme-tile-back-dark) 85%, #063d2a 100%)',
+              border: '1px solid rgba(5, 46, 32, 0.95)',
+              boxShadow: '0 1.5px 0 #043222',
+            }
+          : {
+              background:
+                'linear-gradient(180deg, var(--theme-tile-face-top) 0%, var(--theme-tile-face-bottom) 100%)',
+              border: '1px solid var(--theme-tile-border)',
+              boxShadow: '0 1.5px 0 var(--theme-tile-side)',
+            }
+      }
+    >
+      {faceDown ? (
+        <span className="w-[62%] h-[66%] rounded-[1.5px] border border-emerald-300/25" />
+      ) : (
+        <TileFaceSvg kind={kind} className="w-full h-full" />
+      )}
+    </span>
+  );
 }
 
 export function HistoryModal({
@@ -73,7 +114,7 @@ export function HistoryModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
-      <div className="glass-panel rounded-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden animate-modal-pop">
+      <div className="glass-panel rounded-2xl w-full max-w-3xl max-h-[92dvh] flex flex-col overflow-hidden animate-modal-pop">
         {/* 头部 + Tab 切换 */}
         <div className="shrink-0 px-4 py-2.5 border-b border-amber-400/35 flex items-center justify-between gap-2 mahjong-wood-frame">
           <div className="flex items-center gap-2">
@@ -130,7 +171,7 @@ export function HistoryModal({
             <>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] text-emerald-200/80">
-                  最多保存最近 32 把简要记录（仅看谁胡、什么牌型及净分）
+                  保留最近 32 把
                 </span>
                 <div className="flex gap-1 bg-black/35 p-0.5 rounded-lg shrink-0">
                   {COUNT_OPTIONS.map((cnt) => (
@@ -186,9 +227,9 @@ export function HistoryModal({
                     return (
                       <div
                         key={entry.id}
-                        className="flex items-center justify-between gap-2 rounded-xl bg-emerald-950/75 border border-amber-400/20 px-3 py-1.5 text-xs"
+                        className="flex items-center justify-between gap-2 rounded-xl bg-emerald-950/75 border border-amber-400/20 px-2.5 sm:px-3 py-1.5 text-xs"
                       >
-                        <div className="flex items-center gap-2 min-w-0">
+                        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                           <span className="text-[10px] text-emerald-300/65 tabular-nums w-5 shrink-0">
                             #{idx + 1}
                           </span>
@@ -206,47 +247,61 @@ export function HistoryModal({
                             {outcomeLabel}
                           </span>
 
-                          <div className="min-w-0 truncate">
-                            {isDraw ? (
-                              <span className="text-emerald-200/80">
-                                牌墙摸至保留墩 · 杠分退回
+                          {isDraw ? (
+                            <span className="text-emerald-200/80">流局</span>
+                          ) : (
+                            <>
+                              <span className="font-black text-amber-100 shrink-0 whitespace-nowrap">
+                                {winnerName}
                               </span>
-                            ) : (
-                              <>
-                                <span className="font-black text-amber-100 mr-1.5">
-                                  {winnerName} 胡
-                                </span>
-                                <span className="text-emerald-200/85">
+
+                              {entry.winningHandKinds ? (
+                                <div className="flex items-center gap-[2px] min-w-0 overflow-x-auto py-0.5">
+                                  {(entry.winningMelds ?? []).map((m, mIdx) => (
+                                    <div
+                                      key={mIdx}
+                                      className="flex items-center gap-[1.5px] mr-1 shrink-0"
+                                    >
+                                      {(m.type === 'pong'
+                                        ? [0, 1, 2]
+                                        : [0, 1, 2, 3]
+                                      ).map((i) => (
+                                        <MiniHistoryTile
+                                          key={i}
+                                          kind={m.kind}
+                                          faceDown={
+                                            m.type === 'concealed_kong' &&
+                                            (i === 0 || i === 3)
+                                          }
+                                        />
+                                      ))}
+                                    </div>
+                                  ))}
+                                  {entry.winningHandKinds.map((k, kIdx) => (
+                                    <MiniHistoryTile key={kIdx} kind={k} />
+                                  ))}
+                                  {entry.winTile !== null && (
+                                    <div className="ml-1 pl-1 border-l border-amber-400/40 shrink-0 flex items-center">
+                                      <MiniHistoryTile
+                                        kind={entry.winTile}
+                                        highlightWin
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-emerald-200/85 truncate">
                                   {patternNames}
                                   {winTileText ? ` · ${winTileText}` : ''}
                                 </span>
-                              </>
-                            )}
-                          </div>
+                              )}
+                            </>
+                          )}
                         </div>
 
-                        <div className="flex items-center gap-2.5 shrink-0">
-                          <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-black/30 text-[10px] text-amber-200/70">
-                            {entry.scoringMode === 'additive' ? '加点' : '翻倍'}
-                          </span>
-                          <span
-                            className={`font-black tabular-nums min-w-[44px] text-right ${
-                              entry.humanDelta > 0
-                                ? 'text-amber-300'
-                                : entry.humanDelta < 0
-                                  ? 'text-rose-300'
-                                  : 'text-emerald-200/65'
-                            }`}
-                          >
-                            你{' '}
-                            {entry.humanDelta > 0
-                              ? `+${entry.humanDelta}`
-                              : entry.humanDelta}
-                          </span>
-                          <span className="text-[10px] text-emerald-300/55 tabular-nums w-9 text-right">
-                            {formatShortTime(entry.timestamp)}
-                          </span>
-                        </div>
+                        <span className="text-[10px] text-emerald-300/65 tabular-nums w-9 text-right shrink-0">
+                          {formatShortTime(entry.timestamp)}
+                        </span>
                       </div>
                     );
                   })}
@@ -317,7 +372,7 @@ export function HistoryModal({
                     onClick={() => setConfirmingReset(true)}
                     className="text-xs text-rose-300/85 hover:text-rose-200 disabled:opacity-40 cursor-pointer"
                   >
-                    清零战绩与对局记录（保留余额）
+                    清零战绩与对局记录
                   </button>
                 ) : (
                   <div className="flex items-center gap-2">

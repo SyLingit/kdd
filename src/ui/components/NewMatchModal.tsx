@@ -80,11 +80,11 @@ export function NewMatchModal({
   };
 
   return (
-    <div className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
-      <div className="glass-panel rounded-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden animate-modal-pop">
+    <div className="fixed inset-0 z-40 bg-[#2b1f10]/45 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
+      <div className="tea-modal-panel rounded-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden animate-modal-pop">
         {/* 头部 */}
-        <div className="shrink-0 px-4 py-2.5 border-b border-amber-400/35 flex items-center justify-between mahjong-wood-frame">
-          <h2 className="text-base sm:text-lg font-black text-amber-200">
+        <div className="shrink-0 px-4 py-2.5 flex items-center justify-between tea-modal-header">
+          <h2 className="text-base sm:text-lg font-black text-[#422a10]">
             开局配置 · 自定义房规
           </h2>
           <button
@@ -93,7 +93,7 @@ export function NewMatchModal({
               audioManager.playUiClick();
               onClose();
             }}
-            className="px-3 py-1 rounded-lg bg-emerald-950/85 border border-amber-400/40 text-xs font-bold text-amber-200 cursor-pointer"
+            className="tea-pill px-3 py-1 rounded-lg text-xs font-bold cursor-pointer hover:bg-[#fffbf2]"
           >
             取消
           </button>
@@ -103,8 +103,8 @@ export function NewMatchModal({
         <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-3 text-xs sm:text-sm">
           {/* 1. 圈数与 AI 节奏 */}
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-            <div className="sm:col-span-8 rounded-xl bg-emerald-950/75 border border-amber-400/25 p-2.5 space-y-1.5">
-              <div className="text-[11px] font-black text-amber-300">对局圈数</div>
+            <div className="sm:col-span-8 rounded-xl tea-card p-2.5 space-y-1.5">
+              <div className="text-[11px] font-black text-[#462d13]">对局圈数</div>
               <div className="grid grid-cols-4 gap-1.5">
                 {circleOptions.map((opt) => {
                   const active = circles === opt.value;
@@ -118,20 +118,20 @@ export function NewMatchModal({
                       }}
                       className={`rounded-lg py-1.5 px-1.5 border text-center cursor-pointer transition-all ${
                         active
-                          ? 'bg-amber-400/20 border-amber-300 text-amber-200'
-                          : 'bg-black/25 border-emerald-700/40 text-emerald-100/80 hover:border-amber-400/40'
+                          ? 'bg-[#e5c273] border-[#b98a34] text-[#422807] shadow-sm'
+                          : 'bg-[#ede2cc] border-[#d3be97] text-[#533c22] hover:border-[#b98a34]'
                       }`}
                     >
                       <div className="text-xs sm:text-sm font-black">{opt.label}</div>
-                      <div className="text-[10px] opacity-75">{opt.sub}</div>
+                      <div className="text-[10px] opacity-80">{opt.sub}</div>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            <div className="sm:col-span-4 rounded-xl bg-emerald-950/75 border border-amber-400/25 p-2.5 space-y-1.5">
-              <div className="text-[11px] font-black text-amber-300">AI 出牌节奏</div>
+            <div className="sm:col-span-4 rounded-xl tea-card p-2.5 space-y-1.5">
+              <div className="text-[11px] font-black text-[#462d13]">AI 出牌节奏</div>
               <div className="grid grid-cols-3 gap-1">
                 {(['slow', 'normal', 'fast'] as const).map((sp) => (
                   <button
@@ -143,8 +143,8 @@ export function NewMatchModal({
                     }}
                     className={`py-2 rounded-lg text-xs font-bold border cursor-pointer ${
                       speed === sp
-                        ? 'bg-amber-400 text-amber-950 border-amber-200'
-                        : 'bg-black/25 text-emerald-100/80 border-emerald-700/40'
+                        ? 'bg-[#279362] text-white border-[#1e744d] shadow-sm'
+                        : 'bg-[#ede2cc] text-[#533c22] border-[#d3be97] hover:border-[#b98a34]'
                     }`}
                   >
                     {sp === 'slow' ? '慢速' : sp === 'normal' ? '标准' : '极速'}
@@ -156,14 +156,14 @@ export function NewMatchModal({
 
           {/* 2. 连庄开关 & 听前点杠开关 */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div className="rounded-xl bg-emerald-950/75 border border-amber-400/25 p-2.5 flex items-center justify-between gap-2">
+            <div className="rounded-xl tea-card p-2.5 flex items-center justify-between gap-2">
               <div>
-                <div className="text-xs font-black text-amber-200">庄家连庄</div>
-                <div className="text-[10px] text-emerald-200/70">
+                <div className="text-xs font-black text-[#462d13]">庄家连庄</div>
+                <div className="text-[10px] text-[#73593a]">
                   关闭后每把必轮庄（4圈=16把）
                 </div>
               </div>
-              <div className="flex gap-1 bg-black/35 p-0.5 rounded-lg shrink-0">
+              <div className="flex gap-1 bg-[#e5d8bf] p-0.5 rounded-lg shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -172,8 +172,8 @@ export function NewMatchModal({
                   }}
                   className={`px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer ${
                     rules.allowDealerStreak
-                      ? 'bg-amber-400 text-amber-950'
-                      : 'text-emerald-100/75'
+                      ? 'bg-[#279362] text-white shadow-sm'
+                      : 'text-[#533c22]'
                   }`}
                 >
                   开启
@@ -186,8 +186,8 @@ export function NewMatchModal({
                   }}
                   className={`px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer ${
                     !rules.allowDealerStreak
-                      ? 'bg-amber-400 text-amber-950'
-                      : 'text-emerald-100/75'
+                      ? 'bg-[#279362] text-white shadow-sm'
+                      : 'text-[#533c22]'
                   }`}
                 >
                   关闭
@@ -195,14 +195,14 @@ export function NewMatchModal({
               </div>
             </div>
 
-            <div className="rounded-xl bg-emerald-950/75 border border-amber-400/25 p-2.5 flex items-center justify-between gap-2">
+            <div className="rounded-xl tea-card p-2.5 flex items-center justify-between gap-2">
               <div>
-                <div className="text-xs font-black text-amber-200">听前点杠</div>
-                <div className="text-[10px] text-emerald-200/70">
+                <div className="text-xs font-black text-[#462d13]">听前点杠</div>
+                <div className="text-[10px] text-[#73593a]">
                   未报听打牌被明杠时承担方式
                 </div>
               </div>
-              <div className="flex gap-1 bg-black/35 p-0.5 rounded-lg shrink-0">
+              <div className="flex gap-1 bg-[#e5d8bf] p-0.5 rounded-lg shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -211,8 +211,8 @@ export function NewMatchModal({
                   }}
                   className={`px-2 py-1 rounded-md text-xs font-bold cursor-pointer ${
                     !rules.baoExposedKongBeforeTing
-                      ? 'bg-amber-400 text-amber-950'
-                      : 'text-emerald-100/75'
+                      ? 'bg-[#279362] text-white shadow-sm'
+                      : 'text-[#533c22]'
                   }`}
                 >
                   不包杠
@@ -225,8 +225,8 @@ export function NewMatchModal({
                   }}
                   className={`px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer ${
                     rules.baoExposedKongBeforeTing
-                      ? 'bg-amber-400 text-amber-950'
-                      : 'text-emerald-100/75'
+                      ? 'bg-[#279362] text-white shadow-sm'
+                      : 'text-[#533c22]'
                   }`}
                 >
                   包杠
@@ -236,15 +236,15 @@ export function NewMatchModal({
           </div>
 
           {/* 3. 计分模式：翻倍 vs 加点 */}
-          <div className="rounded-xl bg-emerald-950/75 border border-amber-400/25 p-2.5 space-y-2">
+          <div className="rounded-xl tea-card p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <div className="text-xs font-black text-amber-200">胡牌计分模式</div>
-                <div className="text-[10px] text-emerald-200/70">
+                <div className="text-xs font-black text-[#462d13]">胡牌计分模式</div>
+                <div className="text-[10px] text-[#73593a]">
                   翻倍按牌型倍数乘算；加点在单份牌点上直接加分（自摸整体仍×2）
                 </div>
               </div>
-              <div className="flex gap-1 bg-black/35 p-0.5 rounded-lg shrink-0">
+              <div className="flex gap-1 bg-[#e5d8bf] p-0.5 rounded-lg shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -253,8 +253,8 @@ export function NewMatchModal({
                   }}
                   className={`px-3 py-1 rounded-md text-xs font-bold cursor-pointer ${
                     rules.scoringMode === 'multiplier'
-                      ? 'bg-amber-400 text-amber-950'
-                      : 'text-emerald-100/75'
+                      ? 'bg-[#e5c273] text-[#422807] border border-[#b98a34]'
+                      : 'text-[#533c22]'
                   }`}
                 >
                   翻倍
@@ -267,8 +267,8 @@ export function NewMatchModal({
                   }}
                   className={`px-3 py-1 rounded-md text-xs font-bold cursor-pointer ${
                     rules.scoringMode === 'additive'
-                      ? 'bg-amber-400 text-amber-950'
-                      : 'text-emerald-100/75'
+                      ? 'bg-[#e5c273] text-[#422807] border border-[#b98a34]'
+                      : 'text-[#533c22]'
                   }`}
                 >
                   加点
@@ -277,16 +277,16 @@ export function NewMatchModal({
             </div>
 
             {rules.scoringMode === 'additive' && (
-              <div className="pt-1.5 border-t border-emerald-700/40 space-y-1.5">
+              <div className="pt-1.5 border-t border-[#d7c29b] space-y-1.5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   {ADDITIVE_PATTERN_FIELDS.map(({ key, label }) => {
                     const current = rules.additiveBonuses[key];
                     return (
                       <div
                         key={key}
-                        className="flex items-center justify-between bg-black/25 rounded-lg px-2.5 py-1 border border-emerald-800/50"
+                        className="flex items-center justify-between bg-[#f4ebd9] rounded-lg px-2.5 py-1 border border-[#d6be95]"
                       >
-                        <span className="text-xs font-bold text-amber-100">
+                        <span className="text-xs font-bold text-[#462d13]">
                           {label}
                         </span>
                         <div className="flex gap-1">
@@ -306,8 +306,8 @@ export function NewMatchModal({
                               }}
                               className={`px-1.5 py-0.5 rounded text-[11px] font-black tabular-nums cursor-pointer ${
                                 current === val
-                                  ? 'bg-amber-400 text-amber-950'
-                                  : 'bg-emerald-950/90 text-emerald-200/75 hover:text-amber-200'
+                                  ? 'bg-[#e5c273] text-[#422807] border border-[#b98a34]'
+                                  : 'bg-[#e6d9be] text-[#5c4326] hover:text-[#3b2713]'
                               }`}
                             >
                               +{val}
@@ -318,7 +318,7 @@ export function NewMatchModal({
                     );
                   })}
                 </div>
-                <p className="text-[10px] text-amber-200/75">
+                <p className="text-[10px] text-[#73593a]">
                   复合牌型直接相加（如清一色+一条龙）；双豪七=豪七×2，三豪七=豪七×3；自摸时单份整体 ×2。
                 </p>
               </div>
@@ -326,16 +326,16 @@ export function NewMatchModal({
           </div>
 
           {/* 4. 四家持久积分余额预览 */}
-          <div className="rounded-xl bg-emerald-950/75 border border-amber-400/20 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="rounded-xl tea-card px-3 py-2 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
-              <span className="font-bold text-amber-300">继承余额：</span>
+              <span className="font-bold text-[#8a5514]">继承余额：</span>
               {([0, 1, 2, 3] as SeatIndex[]).map((s) => {
                 const bal = playerLedger.balances[s];
                 return (
-                  <span key={s} className="text-emerald-100/90 tabular-nums">
+                  <span key={s} className="text-[#4a341b] tabular-nums">
                     {SEAT_PROFILES[s].name}{' '}
                     <strong
-                      className={bal < 0 ? 'text-rose-300' : 'text-amber-300'}
+                      className={bal < 0 ? 'text-rose-700' : 'text-[#9a5c14]'}
                     >
                       {bal}
                     </strong>
@@ -349,14 +349,14 @@ export function NewMatchModal({
                 audioManager.playUiClick();
                 onOpenScoreReset();
               }}
-              className="px-2.5 py-1 rounded-lg bg-emerald-900 border border-amber-400/40 text-[11px] font-bold text-amber-200 cursor-pointer hover:bg-emerald-800"
+              className="tea-pill px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer hover:bg-[#fffbf2]"
             >
               重置/调整积分
             </button>
           </div>
 
           {confirmOverwrite && savedMatch && (
-            <div className="rounded-xl bg-rose-950/75 border border-rose-400/45 px-3 py-2 text-xs text-rose-200 flex items-center justify-between gap-2">
+            <div className="rounded-xl bg-rose-50 border border-rose-300 px-3 py-2 text-xs text-rose-800 flex items-center justify-between gap-2">
               <span>
                 当前存在未打完存档（第 {savedMatch.gameState.circleNumber} 圈·第{' '}
                 {savedMatch.gameState.roundNumber} 局），开新局将覆盖该进度，确定继续？
@@ -366,14 +366,14 @@ export function NewMatchModal({
         </div>
 
         {/* 底部操作 */}
-        <div className="shrink-0 px-4 py-2.5 border-t border-amber-400/25 flex items-center justify-end gap-2.5 bg-emerald-950/75">
+        <div className="shrink-0 px-4 py-2.5 border-t border-[#cbb082]/55 flex items-center justify-end gap-2.5 bg-[#efe4ce]/90">
           <button
             type="button"
             onClick={() => {
               audioManager.playUiClick();
               onClose();
             }}
-            className="emerald-btn px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold cursor-pointer"
+            className="tea-pill px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold cursor-pointer hover:bg-[#fffbf2]"
           >
             返回
           </button>
@@ -381,7 +381,7 @@ export function NewMatchModal({
             type="button"
             onClick={handleStartClick}
             className={`${
-              confirmOverwrite ? 'crimson-btn' : 'gold-btn'
+              confirmOverwrite ? 'crimson-btn' : 'tea-btn-gold'
             } px-6 py-1.5 rounded-xl text-xs sm:text-sm font-black cursor-pointer`}
           >
             {confirmOverwrite ? '确认覆盖并开局' : '立即开局'}

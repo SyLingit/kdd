@@ -1,0 +1,190 @@
+export type SfxKey =
+  | 'discard_0'
+  | 'discard_1'
+  | 'discard_2'
+  | 'select'
+  | 'draw'
+  | 'deal'
+  | 'pong'
+  | 'kong'
+  | 'ting'
+  | 'hu'
+  | 'draw_round'
+  | 'ui_click';
+
+const ALL_SFX_KEYS: readonly SfxKey[] = [
+  'discard_0',
+  'discard_1',
+  'discard_2',
+  'select',
+  'draw',
+  'deal',
+  'pong',
+  'kong',
+  'ting',
+  'hu',
+  'draw_round',
+  'ui_click',
+];
+
+const DISCARD_VARIANTS: readonly SfxKey[] = ['discard_0', 'discard_1', 'discard_2'];
+
+/**
+ * 基于真实麻将牌碰撞采样的 Web Audio 零延迟物理音效播放器
+ */
+export class MahjongSfxPlayer {
+  private bufferCache = new Map<SfxKey, AudioBuffer>();
+  private loadingMap = new Map<SfxKey, Promise<AudioBuffer | null>>();
+  private preloaded = false;
+  private noiseFallback: AudioBuffer | null = null;
+
+  private getUrl(key: SfxKey): string {
+    return `${import.meta.env.BASE_URL}audio/sfx/${key}.wav`;
+  }
+
+  private async loadBuffer(
+    ctx: AudioContext,
+    key: SfxKey
+  ): Promise<AudioBuffer | null> {
+    const cached = this.bufferCache.get(key);
+    if (cached) return cached;
+
+    const inflight = this.loadingMap.get(key);
+    if (inflight) return inflight;
+
+    const task = (async () => {
+      try {
+        const res = await fetch(this.getUrl(key));
+        if (!res.ok) return null;
+        const arr = await res.arrayBuffer();
+        const decoded = await ctx.decodeAudioData(arr);
+        this.bufferCache.set(key, decoded);
+        return decoded;
+      } catch {
+        return null;
+      } finally {
+        this.loadingMap.delete(key);
+      }
+    })();
+
+    this.loadingMap.set(key, task);
+    return task;
+  }
+
+  public preloadAll(ctx: AudioContext): void {
+    if (this.preloaded) return;
+    this.preloaded = true;
+    for (const key of ALL_SFX_KEYS) {
+      void this.loadBuffer(ctx, key);
+    }
+  }
+
+  private playNoiseFallback(ctx: AudioContext, volume: number): void {
+    if (!this.noiseFallback || this.noiseFallback.sampleRate !== ctx.sampleRate) {
+      const len = Math.floor(ctx.sampleRate * 0.04);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.008));
+      }
+      this.noiseFallback = buf;
+    }
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseFallback;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 2400;
+    bp.Q.value = 1.2;
+    const gain = ctx.createGain();
+    gain.gain.value = Math.min(0.45, 0.35 * volume);
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+  }
+
+  private playBuffer(
+    ctx: AudioContext,
+    buffer: AudioBuffer,
+    volume: number,
+    rateJitter = 0,
+    gainScale = 1.0
+  ): void {
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    if (rateJitter > 0) {
+      src.playbackRate.value = 1 + (Math.random() * 2 - 1) * rateJitter;
+    }
+    const gain = ctx.createGain();
+    gain.gain.value = Math.min(1.6, volume * gainScale);
+    src.connect(gain);
+    gain.connect(ctx.destination);
+    src.start();
+  }
+
+  public playKey(
+    ctx: AudioContext,
+    key: SfxKey,
+    volume: number,
+    options?: { rateJitter?: number; gainScale?: number }
+  ): void {
+    if (volume <= 0.01) return;
+    const { rateJitter = 0, gainScale = 1.0 } = options ?? {};
+    const cached = this.bufferCache.get(key);
+    if (cached) {
+      this.playBuffer(ctx, cached, volume, rateJitter, gainScale);
+      return;
+    }
+    void this.loadBuffer(ctx, key).then((buf) => {
+      if (buf) {
+        this.playBuffer(ctx, buf, volume, rateJitter, gainScale);
+      } else {
+        this.playNoiseFallback(ctx, volume);
+      }
+    });
+  }
+
+  public playUiClick(ctx: AudioContext, volume: number): void {
+    this.playKey(ctx, 'ui_click', volume, { gainScale: 0.72 });
+  }
+
+  public playTileSelect(ctx: AudioContext, volume: number): void {
+    this.playKey(ctx, 'select', volume, { rateJitter: 0.03, gainScale: 0.85 });
+  }
+
+  public playTileDraw(ctx: AudioContext, volume: number): void {
+    this.playKey(ctx, 'draw', volume, { rateJitter: 0.03, gainScale: 0.8 });
+  }
+
+  public playTileDiscard(ctx: AudioContext, volume: number): void {
+    const key =
+      DISCARD_VARIANTS[Math.floor(Math.random() * DISCARD_VARIANTS.length)] ??
+      'discard_0';
+    this.playKey(ctx, key, volume, { rateJitter: 0.025, gainScale: 1.08 });
+  }
+
+  public playDealShuffle(ctx: AudioContext, volume: number): void {
+    this.playKey(ctx, 'deal', volume, { gainScale: 0.95 });
+  }
+
+  public playTingSlam(ctx: AudioContext, volume: number): void {
+    this.playKey(ctx, 'ting', volume, { gainScale: 1.05 });
+  }
+
+  public playPongOrKong(
+    ctx: AudioContext,
+    volume: number,
+    isKong: boolean
+  ): void {
+    this.playKey(ctx, isKong ? 'kong' : 'pong', volume, { gainScale: 1.1 });
+  }
+
+  public playHuFanfare(ctx: AudioContext, volume: number): void {
+    this.playKey(ctx, 'hu', volume, { gainScale: 1.05 });
+  }
+
+  public playDrawRound(ctx: AudioContext, volume: number): void {
+    this.playKey(ctx, 'draw_round', volume, { gainScale: 0.9 });
+  }
+}

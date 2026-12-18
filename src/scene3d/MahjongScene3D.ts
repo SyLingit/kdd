@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import tableFeltUrl from '../assets/images/table-felt.jpg';
 import {
   getReservedWallCount,
   sortTileIds,
@@ -22,6 +21,12 @@ import {
 import { drawCompassCanvas } from './tileTextures.ts';
 
 export type CameraPreset = 'classic3d' | 'high3d';
+
+// 与 table-bg.jpg (1664×936) 翡翠绒布四角透视严格对齐的相机标定参数
+const TABLE_BG_ASPECT = 1664 / 936;
+const CALIBRATED_FOV_DEG = 30.01;
+const CALIBRATED_CAM_POS = new THREE.Vector3(0, 21.845, 25.713);
+const CALIBRATED_CAM_TARGET = new THREE.Vector3(0, 0, 0.37);
 
 interface HandTileEntry {
   tileId: TileId;
@@ -59,7 +64,6 @@ export class MahjongScene3D {
   private camera: THREE.PerspectiveCamera;
   private maxAnisotropy: number;
 
-  private feltTexture: THREE.Texture | null = null;
   private compassCanvas: HTMLCanvasElement;
   private compassTexture: THREE.CanvasTexture;
   private lastCompassSignature = '';
@@ -90,12 +94,11 @@ export class MahjongScene3D {
   private selectedTileId: TileId | null = null;
   private hoveredTileId: TileId | null = null;
 
-  // 相机控制
-  private preset: CameraPreset = 'classic3d';
-  private baseCameraPos = new THREE.Vector3(0, 13.8, 13.6);
-  private baseCameraTarget = new THREE.Vector3(0, -0.35, 1.05);
-  private currentCameraPos = new THREE.Vector3(0, 13.8, 13.6);
-  private currentCameraTarget = new THREE.Vector3(0, -0.35, 1.05);
+  // 相机控制（锁定与 table-bg.jpg object-cover 一致的透视标定）
+  private baseCameraPos = CALIBRATED_CAM_POS.clone();
+  private baseCameraTarget = CALIBRATED_CAM_TARGET.clone();
+  private currentCameraPos = CALIBRATED_CAM_POS.clone();
+  private currentCameraTarget = CALIBRATED_CAM_TARGET.clone();
 
   // 指针交互
   private raycaster = new THREE.Raycaster();
@@ -123,13 +126,15 @@ export class MahjongScene3D {
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
+      alpha: true,
       powerPreference: 'high-performance',
     });
+    this.renderer.setClearColor(0x000000, 0);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
@@ -143,10 +148,9 @@ export class MahjongScene3D {
     );
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x051812);
-    this.scene.fog = new THREE.FogExp2(0x051812, 0.014);
+    this.scene.background = null;
 
-    this.camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.5, 90);
+    this.camera = new THREE.PerspectiveCamera(CALIBRATED_FOV_DEG, TABLE_BG_ASPECT, 0.5, 90);
 
     // 初始化 1024×1024 高清罗盘纹理
     this.compassCanvas = document.createElement('canvas');
@@ -183,11 +187,12 @@ export class MahjongScene3D {
   }
 
   private setupLights(): void {
-    const hemi = new THREE.HemisphereLight(0xfff5db, 0x0a3829, 1.05);
+    // 贴合 table-bg.jpg 右上午后斜射窗光的真实天光与绿绒漫反射
+    const hemi = new THREE.HemisphereLight(0xfffaf0, 0x165b3e, 1.15);
     this.scene.add(hemi);
 
-    const dirLight = new THREE.DirectionalLight(0xfff4d6, 1.55);
-    dirLight.position.set(5.5, 18.5, 9.5);
+    const dirLight = new THREE.DirectionalLight(0xfff6e2, 1.55);
+    dirLight.position.set(9.5, 19.5, 5.5);
     dirLight.castShadow = true;
     dirLight.shadow.mapSize.width = 2048;
     dirLight.shadow.mapSize.height = 2048;
@@ -201,143 +206,63 @@ export class MahjongScene3D {
     dirLight.shadow.bias = -0.0006;
     this.scene.add(dirLight);
 
-    // 翡翠冷色轮廓辅光
-    const rimLight = new THREE.DirectionalLight(0x5eead4, 0.42);
-    rimLight.position.set(-10, 8, -11);
+    const rimLight = new THREE.DirectionalLight(0xd1fae5, 0.28);
+    rimLight.position.set(-10, 9, -10);
     this.scene.add(rimLight);
 
-    // 中央暖金点光
-    const centerLight = new THREE.PointLight(0xffdf8e, 0.75, 16, 1.6);
-    centerLight.position.set(0, 4.5, 0);
+    const centerLight = new THREE.PointLight(0xffe9b0, 0.45, 18, 1.5);
+    centerLight.position.set(0, 5.5, 0);
     this.scene.add(centerLight);
   }
 
   private setupTableAndCompass(): void {
-    // 1. 深暗茶室地板
-    const floorGeo = new THREE.PlaneGeometry(70, 70);
-    const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x04140e,
-      roughness: 0.9,
-      metalness: 0.05,
-    });
-    const floor = new THREE.Mesh(floorGeo, floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.y = -0.55;
-    this.scene.add(floor);
-
-    // 2. 祖母绿祥云绒布桌面 (18.4 x 18.4)
-    const loader = new THREE.TextureLoader();
-    this.feltTexture = loader.load(tableFeltUrl, (tex) => {
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = this.maxAnisotropy;
-      tex.needsUpdate = true;
-    });
-
-    const feltGeo = new THREE.BoxGeometry(18.4, 0.4, 18.4);
-    const feltMat = new THREE.MeshStandardMaterial({
-      map: this.feltTexture,
-      color: 0xffffff,
-      roughness: 0.88,
-      metalness: 0.02,
-    });
-    const felt = new THREE.Mesh(feltGeo, feltMat);
-    felt.position.y = -0.2;
-    felt.receiveShadow = true;
-    this.scene.add(felt);
-
-    // 3. 四周立体红木护栏 + 内嵌拉丝金边
-    const woodMat = new THREE.MeshStandardMaterial({
-      color: 0x4b1d12,
-      roughness: 0.34,
-      metalness: 0.1,
-    });
-    const goldMat = new THREE.MeshStandardMaterial({
-      color: 0xe2b659,
-      roughness: 0.28,
-      metalness: 0.82,
-    });
-
-    const railConfigs: Array<{
-      w: number;
-      h: number;
-      d: number;
-      x: number;
-      y: number;
-      z: number;
-    }> = [
-      // 上、下、左、右红木护栏
-      { w: 20.6, h: 0.82, d: 1.1, x: 0, y: 0.04, z: -9.75 },
-      { w: 20.6, h: 0.82, d: 1.1, x: 0, y: 0.04, z: 9.75 },
-      { w: 1.1, h: 0.82, d: 18.4, x: -9.75, y: 0.04, z: 0 },
-      { w: 1.1, h: 0.82, d: 18.4, x: 9.75, y: 0.04, z: 0 },
-    ];
-    for (const rc of railConfigs) {
-      const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(rc.w, rc.h, rc.d),
-        woodMat
-      );
-      mesh.position.set(rc.x, rc.y, rc.z);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      this.scene.add(mesh);
-    }
-
-    // 内侧金色嵌条
-    const trimConfigs: Array<{ w: number; d: number; x: number; z: number }> = [
-      { w: 18.56, d: 0.1, x: 0, z: -9.22 },
-      { w: 18.56, d: 0.1, x: 0, z: 9.22 },
-      { w: 0.1, d: 18.56, x: -9.22, z: 0 },
-      { w: 0.1, d: 18.56, x: 9.22, z: 0 },
-    ];
-    for (const tc of trimConfigs) {
-      const trim = new THREE.Mesh(
-        new THREE.BoxGeometry(tc.w, 0.09, tc.d),
-        goldMat
-      );
-      trim.position.set(tc.x, 0.44, tc.z);
-      this.scene.add(trim);
-    }
-
-    // 四角金色雕花包角
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const corner = new THREE.Mesh(
-          new THREE.BoxGeometry(1.18, 0.86, 1.18),
-          goldMat
-        );
-        corner.position.set(sx * 9.75, 0.05, sz * 9.75);
-        this.scene.add(corner);
-      }
-    }
-
-    // 4. 嵌入式 3D 中央罗盘（大幅放大盘面并降低反光，让手机/桌面一眼看清风位与余张）
-    const compassGroup = new THREE.Group();
-    const baseBox = new THREE.Mesh(
-      new THREE.BoxGeometry(4.46, 0.14, 4.46),
-      woodMat
+    // 1. 透明接影层（仅在桌面范围内投射麻将牌立体接触阴影到底层高清实拍底图上）
+    const shadowCatcher = new THREE.Mesh(
+      new THREE.PlaneGeometry(18.6, 18.6),
+      new THREE.ShadowMaterial({ color: 0x041a10, opacity: 0.34 })
     );
-    baseBox.position.y = 0.05;
-    baseBox.receiveShadow = true;
-    baseBox.castShadow = true;
-    compassGroup.add(baseBox);
+    shadowCatcher.rotation.x = -Math.PI / 2;
+    shadowCatcher.position.y = 0.002;
+    shadowCatcher.receiveShadow = true;
+    this.scene.add(shadowCatcher);
+
+    // 2. 现实全自动麻将机嵌入式中央方盘（齐平融入绿绒桌面）
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xd9b35e,
+      roughness: 0.26,
+      metalness: 0.78,
+    });
+    const compassGroup = new THREE.Group();
+    const seamMat = new THREE.MeshStandardMaterial({
+      color: 0x1b2421,
+      roughness: 0.45,
+      metalness: 0.35,
+    });
+    const outerSeam = new THREE.Mesh(
+      new THREE.BoxGeometry(4.46, 0.02, 4.46),
+      seamMat
+    );
+    outerSeam.position.y = 0.006;
+    outerSeam.receiveShadow = true;
+    compassGroup.add(outerSeam);
 
     const goldBezel = new THREE.Mesh(
-      new THREE.BoxGeometry(4.26, 0.16, 4.26),
+      new THREE.BoxGeometry(4.32, 0.032, 4.32),
       goldMat
     );
-    goldBezel.position.y = 0.055;
+    goldBezel.position.y = 0.015;
     compassGroup.add(goldBezel);
 
     const compassFace = new THREE.Mesh(
-      new THREE.PlaneGeometry(4.08, 4.08),
+      new THREE.PlaneGeometry(4.14, 4.14),
       new THREE.MeshStandardMaterial({
         map: this.compassTexture,
-        roughness: 0.48,
-        metalness: 0.06,
+        roughness: 0.28,
+        metalness: 0.14,
       })
     );
     compassFace.rotation.x = -Math.PI / 2;
-    compassFace.position.y = 0.142;
+    compassFace.position.y = 0.034;
     compassFace.receiveShadow = true;
     compassGroup.add(compassFace);
 
@@ -377,8 +302,7 @@ export class MahjongScene3D {
     return g;
   }
 
-  public setCameraPreset(preset: CameraPreset): void {
-    this.preset = preset;
+  public setCameraPreset(_preset: CameraPreset): void {
     this.updateCameraFraming();
   }
 
@@ -392,56 +316,28 @@ export class MahjongScene3D {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
     this.updateCameraFraming();
   }
 
   /**
-   * 通过投影关键边界点自动适配任何宽高比（16:9桌面 / 4:3窄屏 / 21:9 iPhone横屏），
-   * 在不裁切任何手牌与桌面的前提下尽可能拉近镜头，让牌面更清晰饱满。
+   * 数学锁定 CSS object-cover object-center：
+   * aspect <= 16:9 时保持垂直 FOV 让左右对称裁切（与底图完全同步）；
+   * aspect > 16:9（如 iPhone 19.5:9 横屏）时自动缩窄垂直 FOV 保持水平宽度不变，实现全比例零错位贴合。
    */
   private updateCameraFraming(): void {
-    const dir =
-      this.preset === 'classic3d'
-        ? new THREE.Vector3(0, 12.2, 11.4).normalize()
-        : new THREE.Vector3(0, 15.8, 8.2).normalize();
-
-    const target =
-      this.preset === 'classic3d'
-        ? new THREE.Vector3(0, -0.2, 0.25)
-        : new THREE.Vector3(0, -0.2, 0.15);
-
-    const criticalPoints = [
-      new THREE.Vector3(-9.5, 0.3, -9.5),
-      new THREE.Vector3(9.5, 0.3, -9.5),
-      new THREE.Vector3(-9.5, 0.3, 9.3),
-      new THREE.Vector3(9.5, 0.3, 9.3),
-      new THREE.Vector3(-7.8, 1.45, 8.2),
-      new THREE.Vector3(7.8, 1.45, 8.2),
-    ];
-
-    const tempCam = this.camera.clone();
-    let distance = this.preset === 'classic3d' ? 14.8 : 15.2;
-
-    for (let iter = 0; iter < 60; iter++) {
-      tempCam.position.copy(target).addScaledVector(dir, distance);
-      tempCam.lookAt(target);
-      tempCam.updateMatrixWorld();
-
-      let fits = true;
-      for (const pt of criticalPoints) {
-        const projected = pt.clone().project(tempCam);
-        if (Math.abs(projected.x) > 0.96 || Math.abs(projected.y) > 0.955) {
-          fits = false;
-          break;
-        }
-      }
-      if (fits) break;
-      distance += 0.3;
+    const aspect = this.camera.aspect || TABLE_BG_ASPECT;
+    if (aspect <= TABLE_BG_ASPECT) {
+      this.camera.fov = CALIBRATED_FOV_DEG;
+    } else {
+      const baseHalfRad = THREE.MathUtils.degToRad(CALIBRATED_FOV_DEG) / 2;
+      const adjustedHalfRad = Math.atan(
+        Math.tan(baseHalfRad) * (TABLE_BG_ASPECT / aspect)
+      );
+      this.camera.fov = THREE.MathUtils.radToDeg(adjustedHalfRad * 2);
     }
-
-    this.baseCameraTarget.copy(target);
-    this.baseCameraPos.copy(target).addScaledVector(dir, distance);
+    this.camera.updateProjectionMatrix();
+    this.baseCameraPos.copy(CALIBRATED_CAM_POS);
+    this.baseCameraTarget.copy(CALIBRATED_CAM_TARGET);
   }
 
   public syncState(
@@ -817,11 +713,7 @@ export class MahjongScene3D {
         const mCount = meld.type === 'pong' ? 3 : 4;
         for (let m = 0; m < mCount; m++) {
           const isConcealed = meld.type === 'concealed_kong';
-          const faceDown = isConcealed
-            ? isRevealed
-              ? m === 0 || m === 3
-              : true
-            : false;
+          const faceDown = isConcealed && (m === 0 || m === 3);
           const tileMesh = createTileMesh(meld.kind, {
             showFace: !faceDown,
             isTingSeal: false,
@@ -929,7 +821,7 @@ export class MahjongScene3D {
       });
     }
 
-    const scale = 1.22;
+    const scale = 1.2;
     const step = TILE_W * scale + 0.03;
     const hasDrawnGap = ordered.some((o) => o.isDrawn);
     const drawnGap = hasDrawnGap ? 0.38 : 0;
@@ -955,8 +847,8 @@ export class MahjongScene3D {
       mesh.scale.setScalar(scale);
 
       const x = startX + idx * step + (isDrawn ? drawnGap : 0);
-      const baseY = 0.76 + (isWin ? 0.24 : 0);
-      const baseZ = 7.95;
+      const baseY = 0.74 + (isWin ? 0.24 : 0);
+      const baseZ = 7.85;
       const isSelected = !isRevealed && options.selectedTileId === id;
 
       if (isRevealed) {
@@ -1183,7 +1075,6 @@ export class MahjongScene3D {
     el.removeEventListener('pointerup', this.onPointerUp);
     el.removeEventListener('pointercancel', this.onPointerCancel);
 
-    this.feltTexture?.dispose();
     this.compassTexture.dispose();
     this.hitGeo.dispose();
     this.hitMat.dispose();

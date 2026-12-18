@@ -1,5 +1,5 @@
-import type { TileKind } from '../engine/types.ts';
-import { MahjongSoundSynth } from './soundSynth.ts';
+import type { SeatIndex, TileKind } from '../engine/types.ts';
+import { MahjongSfxPlayer } from './sfxPlayer.ts';
 import { MahjongVoicePlayer, type VoiceActionKey } from './voicePlayer.ts';
 
 export interface AudioSettings {
@@ -41,7 +41,7 @@ function saveAudioSettings(settings: AudioSettings): void {
 
 class AudioManager {
   private ctx: AudioContext | null = null;
-  private synth = new MahjongSoundSynth();
+  private sfx = new MahjongSfxPlayer();
   private voice = new MahjongVoicePlayer();
   private settings: AudioSettings = loadAudioSettings();
   private unlockBound = false;
@@ -54,13 +54,18 @@ class AudioManager {
     if (this.unlockBound || typeof window === 'undefined') return;
     this.unlockBound = true;
 
+    const preloadAllAudio = (ctx: AudioContext) => {
+      this.sfx.preloadAll(ctx);
+      this.voice.preloadCore(ctx);
+    };
+
     const unlock = () => {
       const ctx = this.ensureContext();
       if (ctx) {
         if (ctx.state !== 'running') {
-          void ctx.resume().then(() => this.voice.preloadCore(ctx)).catch(() => {});
+          void ctx.resume().then(() => preloadAllAudio(ctx)).catch(() => {});
         } else {
-          this.voice.preloadCore(ctx);
+          preloadAllAudio(ctx);
         }
       }
     };
@@ -121,66 +126,78 @@ class AudioManager {
   public playUiClick(): void {
     if (!this.settings.sfxEnabled) return;
     this.runWithAudio((ctx) =>
-      this.synth.playUiClick(ctx, this.settings.sfxVolume)
+      this.sfx.playUiClick(ctx, this.settings.sfxVolume)
     );
   }
 
   public playTileSelect(): void {
     if (!this.settings.sfxEnabled) return;
     this.runWithAudio((ctx) =>
-      this.synth.playTileSelect(ctx, this.settings.sfxVolume)
+      this.sfx.playTileSelect(ctx, this.settings.sfxVolume)
     );
   }
 
   public playDealShuffle(): void {
     if (!this.settings.sfxEnabled) return;
     this.runWithAudio((ctx) =>
-      this.synth.playDealShuffle(ctx, this.settings.sfxVolume)
+      this.sfx.playDealShuffle(ctx, this.settings.sfxVolume)
     );
   }
 
   public playTileDraw(): void {
     if (!this.settings.sfxEnabled) return;
     this.runWithAudio((ctx) =>
-      this.synth.playTileDraw(ctx, this.settings.sfxVolume)
+      this.sfx.playTileDraw(ctx, this.settings.sfxVolume)
     );
   }
 
-  public playDiscard(kind: TileKind, isTingDiscard: boolean): void {
+  public playDiscard(
+    kind: TileKind,
+    isTingDiscard: boolean,
+    seat: SeatIndex = 0
+  ): void {
     if (this.settings.sfxEnabled) {
       this.runWithAudio((ctx) => {
         if (isTingDiscard) {
-          this.synth.playTingSlam(ctx, this.settings.sfxVolume);
+          this.sfx.playTingSlam(ctx, this.settings.sfxVolume);
         } else {
-          this.synth.playTileDiscard(ctx, this.settings.sfxVolume);
+          this.sfx.playTileDiscard(ctx, this.settings.sfxVolume);
         }
       });
     }
     if (this.settings.voiceEnabled) {
       const ctx = this.ensureContext();
       if (isTingDiscard) {
-        this.voice.playAction(ctx, 'ting', this.settings.voiceVolume);
+        this.voice.playAction(ctx, 'ting', this.settings.voiceVolume, seat);
       } else {
-        this.voice.playTile(ctx, kind, this.settings.voiceVolume);
+        this.voice.playTile(ctx, kind, this.settings.voiceVolume, seat);
       }
     }
   }
 
-  public playPong(): void {
+  public playPong(seat: SeatIndex = 0): void {
     if (this.settings.sfxEnabled) {
       this.runWithAudio((ctx) =>
-        this.synth.playPongOrKong(ctx, this.settings.sfxVolume, false)
+        this.sfx.playPongOrKong(ctx, this.settings.sfxVolume, false)
       );
     }
     if (this.settings.voiceEnabled) {
-      this.voice.playAction(this.ensureContext(), 'pong', this.settings.voiceVolume);
+      this.voice.playAction(
+        this.ensureContext(),
+        'pong',
+        this.settings.voiceVolume,
+        seat
+      );
     }
   }
 
-  public playKong(kongType: 'exposed_kong' | 'concealed_kong' | 'added_kong'): void {
+  public playKong(
+    kongType: 'exposed_kong' | 'concealed_kong' | 'added_kong',
+    seat: SeatIndex = 0
+  ): void {
     if (this.settings.sfxEnabled) {
       this.runWithAudio((ctx) =>
-        this.synth.playPongOrKong(ctx, this.settings.sfxVolume, true)
+        this.sfx.playPongOrKong(ctx, this.settings.sfxVolume, true)
       );
     }
     if (this.settings.voiceEnabled) {
@@ -190,14 +207,23 @@ class AudioManager {
           : kongType === 'added_kong'
             ? 'added_kong'
             : 'kong';
-      this.voice.playAction(this.ensureContext(), voiceKey, this.settings.voiceVolume);
+      this.voice.playAction(
+        this.ensureContext(),
+        voiceKey,
+        this.settings.voiceVolume,
+        seat
+      );
     }
   }
 
-  public playHu(isSelfDraw: boolean, isRobKong: boolean): void {
+  public playHu(
+    isSelfDraw: boolean,
+    isRobKong: boolean,
+    seat: SeatIndex = 0
+  ): void {
     if (this.settings.sfxEnabled) {
       this.runWithAudio((ctx) =>
-        this.synth.playHuFanfare(ctx, this.settings.sfxVolume, isSelfDraw)
+        this.sfx.playHuFanfare(ctx, this.settings.sfxVolume)
       );
     }
     if (this.settings.voiceEnabled) {
@@ -206,32 +232,52 @@ class AudioManager {
         : isSelfDraw
           ? 'self_draw'
           : 'hu';
-      this.voice.playAction(this.ensureContext(), voiceKey, this.settings.voiceVolume);
+      this.voice.playAction(
+        this.ensureContext(),
+        voiceKey,
+        this.settings.voiceVolume,
+        seat
+      );
     }
   }
 
   public playDrawRound(): void {
     if (this.settings.sfxEnabled) {
       this.runWithAudio((ctx) =>
-        this.synth.playDrawRound(ctx, this.settings.sfxVolume)
+        this.sfx.playDrawRound(ctx, this.settings.sfxVolume)
       );
     }
     if (this.settings.voiceEnabled) {
-      this.voice.playAction(this.ensureContext(), 'draw', this.settings.voiceVolume);
+      this.voice.playAction(this.ensureContext(), 'draw', this.settings.voiceVolume, 2);
     }
   }
 
-  public testSfx(): void {
-    this.runWithAudio((ctx) =>
-      this.synth.playTileDiscard(ctx, this.settings.sfxVolume)
-    );
+  public testSfx(sample: 'discard' | 'pong' | 'kong' | 'hu' = 'discard'): void {
+    this.runWithAudio((ctx) => {
+      if (sample === 'pong') {
+        this.sfx.playPongOrKong(ctx, this.settings.sfxVolume, false);
+      } else if (sample === 'kong') {
+        this.sfx.playPongOrKong(ctx, this.settings.sfxVolume, true);
+      } else if (sample === 'hu') {
+        this.sfx.playHuFanfare(ctx, this.settings.sfxVolume);
+      } else {
+        this.sfx.playTileDiscard(ctx, this.settings.sfxVolume);
+      }
+    });
   }
 
-  public testVoice(): void {
+  public testVoice(seat: SeatIndex = 0): void {
+    const sampleBySeat: Record<SeatIndex, VoiceActionKey> = {
+      0: 'self_draw',
+      1: 'kong',
+      2: 'hu',
+      3: 'pong',
+    };
     this.voice.playAction(
       this.ensureContext(),
-      'self_draw',
-      this.settings.voiceVolume
+      sampleBySeat[seat],
+      this.settings.voiceVolume,
+      seat
     );
   }
 }

@@ -101,7 +101,7 @@ export function RoundResultModal({
                     }`}
                   >
                     {SEAT_PROFILES[result.loserSeat].name}
-                    {result.discarderWasTing ? '（已报听·三家各付）' : '（未报听·一包三·包胡包杠）'}
+                    {result.discarderWasTing ? ' 点炮' : ' 一包三'}
                   </span>
                 )}
               </div>
@@ -110,7 +110,7 @@ export function RoundResultModal({
                 !result.discarderWasTing &&
                 result.loserSeat !== null && (
                   <div className="text-[11px] text-rose-200/90 bg-rose-950/50 border border-rose-400/25 rounded-lg px-2 py-1">
-                    未报听点炮触发一包三（包胡包杠）：他家本局杠分均由点炮者包赔，点炮者本人本局杠分作废退回。
+                    未报听点炮触发一包三（包胡包杠）
                   </div>
                 )}
 
@@ -148,12 +148,6 @@ export function RoundResultModal({
                   </div>
                 )}
               </div>
-            </div>
-          )}
-
-          {isDraw && (
-            <div className="rounded-xl bg-emerald-950/70 border border-amber-400/20 p-2.5 text-center text-xs sm:text-sm text-emerald-100/90">
-              牌墙已摸至最后 7 墩保留牌，本局荒庄不计胡牌分，本局已产生的杠分作废退回。
             </div>
           )}
 

@@ -302,7 +302,8 @@ describe('对局状态机核心规则验证', () => {
 
     applyTurnAction(state, dSeat, { type: 'concealed_kong', kind: EAST });
     expect(state.roundHadKong).toBe(true);
-    expect(state.players[dSeat]!.score).toBe(60); // 暗杠东风得 60
+    expect(state.players[dSeat]!.score).toBe(0); // 局中暂不立即结算杠分到总分
+    expect(state.players[dSeat]!.roundKongScore).toBe(60); // 暗杠东风待结算 +60
     expect(state.wall.length).toBe(13);
 
     // 补牌后打出一张，触发下一家摸牌前牌墙<=14荒庄
@@ -493,9 +494,10 @@ describe('对局状态机核心规则验证', () => {
       wallTailToHead: [W(9), NORTH],
     });
 
-    // 座位1暗杠5万 (+30)
+    // 座位1暗杠5万 (局内暂存杠分 +30，总分暂不动)
     applyTurnAction(stateBao, 1, { type: 'concealed_kong', kind: W(5) });
-    expect(stateBao.players.map((p) => p.score)).toEqual([-10, 30, -10, -10]);
+    expect(stateBao.players.map((p) => p.score)).toEqual([0, 0, 0, 0]);
+    expect(stateBao.roundKongDeltas).toEqual([-10, 30, -10, -10]);
     const baiId = stateBao.players[1]!.hand.find((id) => tileKindOf(id) === BAI)!;
     applyTurnAction(stateBao, 1, { type: 'discard', tileId: baiId });
 
@@ -505,10 +507,11 @@ describe('对局状态机核心规则验证', () => {
     applyTurnAction(stateBao, 2, { type: 'discard', tileId: w9Id, declareTing: true });
     expect(stateBao.players[2]!.isTing).toBe(true);
 
-    // 座位3（未报听）暗杠东风 (+60 -> 即时分数 [-30, 10, -30, 50])，随后打 7条 点炮
+    // 座位3（未报听）暗杠东风 (局内暂存杠分累计 [-30, 10, -30, 50])，随后打 7条 点炮
     expect(stateBao.currentTurnSeat).toBe(3);
     applyTurnAction(stateBao, 3, { type: 'concealed_kong', kind: EAST });
-    expect(stateBao.players.map((p) => p.score)).toEqual([-30, 10, -30, 50]);
+    expect(stateBao.players.map((p) => p.score)).toEqual([0, 0, 0, 0]);
+    expect(stateBao.roundKongDeltas).toEqual([-30, 10, -30, 50]);
 
     const s7Id = stateBao.players[3]!.hand.find((id) => tileKindOf(id) === S(7))!;
     applyTurnAction(stateBao, 3, { type: 'discard', tileId: s7Id });
@@ -767,13 +770,14 @@ describe('对局状态机核心规则验证', () => {
       canDeclareTing: true,
     };
 
-    // 1. 座位0（未报听）打出 W(4) -> 座位1明杠 -> 座位0一人独担 -12，其余两家 0
+    // 1. 座位0（未报听）打出 W(4) -> 座位1明杠 -> 待结算杠分座位0独担 -12，总分待局末统一计算
     const w4Id = state.players[0]!.hand.find((id) => tileKindOf(id) === W(4))!;
     applyTurnAction(state, 0, { type: 'discard', tileId: w4Id });
     expect(state.phase).toBe('awaiting_claim');
     submitClaimDecision(state, 1, { type: 'exposed_kong' });
 
-    expect(state.players.map((p) => p.score)).toEqual([188, 362, 120, -40]);
+    expect(state.players.map((p) => p.score)).toEqual([200, 350, 120, -40]);
+    expect(state.roundKongDeltas).toEqual([-12, 12, 0, 0]);
     expect(state.players.reduce((a, p) => a + p.score, 0)).toBe(initialSum);
 
     // 座位1打一张安全牌 NORTH，座位2摸走 EAST 自动打 EAST，轮到座位3摸 NORTH 后打 S(7) 点炮一包三

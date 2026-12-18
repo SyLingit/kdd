@@ -947,7 +947,6 @@ function applyKongScore(
   );
   addDeltas(state.roundKongDeltas, deltas);
   for (let s = 0; s < 4; s++) {
-    state.players[s]!.score += deltas[s]!;
     state.players[s]!.roundKongScore += deltas[s]!;
   }
   state.scoreEvents.push(event);
@@ -1073,27 +1072,28 @@ function finishRoundByHu(
   if (!isSelfDraw && discardSeat !== null && !discarderWasTing) {
     const roundKongEvents = state.scoreEvents.filter((e) => e.type === 'kong');
     if (roundKongEvents.length > 0) {
-      const { finalKongDeltas, adjustmentDeltas } = reconcileKongSettlementForBao(
+      const { finalKongDeltas } = reconcileKongSettlementForBao(
         roundKongEvents,
         discardSeat,
         state.roundKongDeltas
       );
       for (let s = 0; s < 4; s++) {
-        state.players[s]!.score += adjustmentDeltas[s]!;
         state.players[s]!.roundKongScore = finalKongDeltas[s]!;
       }
       state.roundKongDeltas = finalKongDeltas;
     }
   }
 
-  for (let s = 0; s < 4; s++) {
-    state.players[s]!.score += settlement.deltas[s]!;
-  }
   state.scoreEvents.push(settlement.event);
 
   const totalRoundDeltas = emptyDeltas();
   addDeltas(totalRoundDeltas, state.roundKongDeltas);
   addDeltas(totalRoundDeltas, settlement.deltas);
+
+  // 杠分与胡牌分在单局结束时统一结算到总分
+  for (let s = 0; s < 4; s++) {
+    state.players[s]!.score += totalRoundDeltas[s]!;
+  }
 
   const dealerRotated = state.config.rules.allowDealerStreak
     ? winnerSeat !== state.dealerSeat
@@ -1142,9 +1142,8 @@ function finishRoundByHu(
 }
 
 function finishRoundByDraw(state: GameState): void {
-  // 荒庄时本局已经产生的杠分全部作废退回（不计分）
+  // 荒庄时本局已经产生的杠分全部作废（不计分）
   for (let s = 0; s < 4; s++) {
-    state.players[s]!.score -= state.roundKongDeltas[s]!;
     state.players[s]!.roundKongScore = 0;
   }
   state.roundKongDeltas = emptyDeltas();

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getTileSvgUrl, TILE_SVG_URLS } from '../assets/tiles/tileSvgAssets.ts';
 import { getReservedWallCount } from '../engine/tiles.ts';
 import type { SeatIndex, TileKind, Wind } from '../engine/types.ts';
 import { WIND_LABELS } from '../ui/constants/players.ts';
@@ -7,19 +8,15 @@ const TEX_W = 256;
 const TEX_H = 340;
 const TEX_SCALE = 2; // 512×680 高清纹理
 
-const WAN_NUMERALS = ['一', '二', '三', '四', '五', '六', '七', '八', '九'] as const;
-const HONOR_CHARS = ['東', '南', '西', '北', '中', '發', '白'] as const;
-
-const C_BLUE = '#102e6b';
-const C_GREEN = '#086c3b';
-const C_RED = '#c41414';
-const C_INK = '#0e172a';
-const C_GOLD = '#c98a18';
-
 const faceCache = new Map<TileKind, THREE.CanvasTexture>();
+const svgImageCache = new Map<TileKind, HTMLImageElement>();
+const svgLoadMap = new Map<TileKind, Promise<void>>();
 let jadeBackNormal: THREE.CanvasTexture | null = null;
 let jadeBackTing: THREE.CanvasTexture | null = null;
 let tingBadgeTex: THREE.CanvasTexture | null = null;
+let tatamiParlorTex: THREE.CanvasTexture | null = null;
+let woodRailTex: THREE.CanvasTexture | null = null;
+let preloadPromise: Promise<void> | null = null;
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas');
@@ -53,438 +50,142 @@ function drawRoundedRectPath(
   ctx.closePath();
 }
 
-function drawDot(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  r: number,
-  color: string
-): void {
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = '#fffdf7';
-  ctx.lineWidth = Math.max(3, r * 0.17);
-  ctx.beginPath();
-  ctx.arc(cx, cy, r * 0.68, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.fillStyle = '#fffdf7';
-  ctx.beginPath();
-  ctx.arc(cx, cy, r * 0.34, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r * 0.17, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawBamboo(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  topY: number,
-  h: number,
-  color: string,
-  w = 24,
-  rotateDeg = 0
-): void {
-  ctx.save();
-  ctx.translate(cx, topY + h / 2);
-  if (rotateDeg !== 0) {
-    ctx.rotate((rotateDeg * Math.PI) / 180);
-  }
-  const y0 = -h / 2;
-
-  ctx.fillStyle = color;
-  drawRoundedRectPath(ctx, -w / 2, y0, w, h, w * 0.42);
-  ctx.fill();
-
-  // 竹竿高光
-  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-  ctx.lineWidth = 3.5;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-w * 0.14, y0 + 8);
-  ctx.lineTo(-w * 0.14, y0 + h - 8);
-  ctx.stroke();
-
-  // 中间竹节环
-  drawRoundedRectPath(ctx, -w * 0.68, -4.5, w * 1.36, 9, 4);
-  ctx.fill();
-  ctx.strokeStyle = '#fffdf7';
-  ctx.lineWidth = 2.6;
-  ctx.beginPath();
-  ctx.moveTo(-w * 0.56, 0);
-  ctx.lineTo(w * 0.56, 0);
-  ctx.stroke();
-
-  // 两端节环
-  drawRoundedRectPath(ctx, -w * 0.64, y0 + 1, w * 1.28, 8.5, 3.5);
-  ctx.fill();
-  drawRoundedRectPath(ctx, -w * 0.64, y0 + h - 9.5, w * 1.28, 8.5, 3.5);
-  ctx.fill();
-
-  ctx.restore();
-}
-
-function drawYaojiBird(ctx: CanvasRenderingContext2D): void {
-  // 底部竹枝
-  ctx.strokeStyle = C_GREEN;
-  ctx.lineWidth = 11;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(46, 260);
-  ctx.quadraticCurveTo(124, 234, 206, 268);
-  ctx.stroke();
-
-  ctx.fillStyle = C_GREEN;
-  ctx.beginPath();
-  ctx.ellipse(68, 234, 15, 7, -0.6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(190, 240, 14, 7, 0.7, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 尾羽
-  ctx.fillStyle = C_BLUE;
-  ctx.beginPath();
-  ctx.moveTo(98, 202);
-  ctx.quadraticCurveTo(54, 238, 52, 296);
-  ctx.quadraticCurveTo(82, 262, 108, 218);
-  ctx.fill();
-
-  ctx.fillStyle = C_GREEN;
-  ctx.beginPath();
-  ctx.moveTo(106, 210);
-  ctx.quadraticCurveTo(82, 254, 82, 304);
-  ctx.quadraticCurveTo(108, 270, 124, 222);
-  ctx.fill();
-
-  // 躯干
-  ctx.fillStyle = C_GREEN;
-  ctx.beginPath();
-  ctx.ellipse(128, 174, 40, 52, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#eef8e8';
-  ctx.beginPath();
-  ctx.ellipse(137, 178, 25, 35, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 翅膀
-  ctx.fillStyle = C_BLUE;
-  ctx.beginPath();
-  ctx.moveTo(96, 154);
-  ctx.quadraticCurveTo(140, 144, 152, 200);
-  ctx.quadraticCurveTo(112, 210, 96, 154);
-  ctx.fill();
-
-  ctx.strokeStyle = C_GOLD;
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(105, 164);
-  ctx.quadraticCurveTo(132, 164, 140, 188);
-  ctx.stroke();
-
-  // 头部与红冠
-  ctx.fillStyle = C_GREEN;
-  ctx.beginPath();
-  ctx.arc(132, 98, 32, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = C_RED;
-  ctx.beginPath();
-  ctx.moveTo(114, 72);
-  ctx.quadraticCurveTo(124, 42, 144, 58);
-  ctx.quadraticCurveTo(154, 46, 158, 72);
-  ctx.closePath();
-  ctx.fill();
-
-  // 眼睛与金喙
-  ctx.fillStyle = '#fffdf7';
-  ctx.beginPath();
-  ctx.arc(145, 93, 7.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = C_INK;
-  ctx.beginPath();
-  ctx.arc(147, 93, 4, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = C_GOLD;
-  ctx.beginPath();
-  ctx.moveTo(162, 93);
-  ctx.lineTo(198, 104);
-  ctx.lineTo(160, 113);
-  ctx.closePath();
-  ctx.fill();
-
-  // 胸口朱砂点与爪子
-  ctx.fillStyle = C_RED;
-  ctx.beginPath();
-  ctx.arc(136, 148, 10, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = C_GOLD;
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.moveTo(118, 222);
-  ctx.lineTo(114, 250);
-  ctx.moveTo(140, 222);
-  ctx.lineTo(144, 250);
-  ctx.stroke();
-}
-
-function drawTileFace(ctx: CanvasRenderingContext2D, kind: TileKind): void {
-  // 高对比瓷白底色微渐变
+function drawTileSubstrate(ctx: CanvasRenderingContext2D): void {
+  // 温润象牙瓷白底面（带柔和渐变与四角压边）
   const grad = ctx.createLinearGradient(0, 0, 0, TEX_H);
-  grad.addColorStop(0, '#ffffff');
-  grad.addColorStop(1, '#f8f3e8');
+  grad.addColorStop(0, '#fffef9');
+  grad.addColorStop(0.55, '#faf4e8');
+  grad.addColorStop(1, '#f1e6d2');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, TEX_W, TEX_H);
 
-  // 微弱内雕刻边框
-  ctx.strokeStyle = 'rgba(180, 165, 130, 0.25)';
-  ctx.lineWidth = 4;
-  drawRoundedRectPath(ctx, 10, 10, TEX_W - 20, TEX_H - 20, 14);
+  // 左上微弱反光亮斑
+  const sheen = ctx.createRadialGradient(
+    TEX_W * 0.25,
+    TEX_H * 0.16,
+    10,
+    TEX_W * 0.35,
+    TEX_H * 0.25,
+    TEX_H * 0.65
+  );
+  sheen.addColorStop(0, 'rgba(255, 255, 255, 0.48)');
+  sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, TEX_W, TEX_H);
+
+  // 压模内倒角刻线（高光 + 淡阴影双线）
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+  ctx.lineWidth = 3;
+  drawRoundedRectPath(ctx, 12, 12, TEX_W - 24, TEX_H - 24, 13);
   ctx.stroke();
 
-  if (kind < 9) {
-    // 万子（加微描边增粗，确保斜视角下清晰厚实）
-    const numeral = WAN_NUMERALS[kind]!;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 3.5;
+  ctx.strokeStyle = 'rgba(182, 162, 125, 0.28)';
+  ctx.lineWidth = 3;
+  drawRoundedRectPath(ctx, 9.5, 9.5, TEX_W - 19, TEX_H - 19, 14);
+  ctx.stroke();
+}
 
-    ctx.fillStyle = C_INK;
-    ctx.strokeStyle = C_INK;
-    ctx.font = "900 120px 'Songti SC', 'STSong', 'Noto Serif CJK SC', serif";
-    ctx.strokeText(numeral, TEX_W / 2, 100);
-    ctx.fillText(numeral, TEX_W / 2, 100);
+function refreshSingleTileTexture(kind: TileKind): void {
+  const tex = faceCache.get(kind);
+  if (!tex) return;
+  const img = tex.image as HTMLCanvasElement | undefined;
+  if (!img) return;
+  renderTileFaceToCanvas(img, kind);
+  tex.needsUpdate = true;
+}
 
-    ctx.fillStyle = C_RED;
-    ctx.strokeStyle = C_RED;
-    ctx.font = "900 130px 'Songti SC', 'STSong', 'Noto Serif CJK SC', serif";
-    ctx.strokeText('萬', TEX_W / 2, 240);
-    ctx.fillText('萬', TEX_W / 2, 240);
-    return;
+function loadSvgImage(kind: TileKind): Promise<void> {
+  if (typeof Image === 'undefined') return Promise.resolve();
+  const cached = svgImageCache.get(kind);
+  if (cached && cached.complete && cached.naturalWidth > 0) {
+    return Promise.resolve();
   }
+  const inflight = svgLoadMap.get(kind);
+  if (inflight) return inflight;
 
-  if (kind < 18) {
-    // 筒子
-    const rank = kind - 9 + 1;
-    switch (rank) {
-      case 1: {
-        ctx.fillStyle = C_BLUE;
-        ctx.beginPath();
-        ctx.arc(128, 170, 92, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#fffdf7';
-        ctx.beginPath();
-        ctx.arc(128, 170, 76, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = C_GREEN;
-        ctx.beginPath();
-        ctx.arc(128, 170, 65, 0, Math.PI * 2);
-        ctx.fill();
-        for (let i = 0; i < 8; i++) {
-          const a = (i * Math.PI) / 4;
-          ctx.fillStyle = i % 2 === 0 ? '#fffdf7' : C_GOLD;
-          ctx.beginPath();
-          ctx.arc(128 + Math.cos(a) * 45, 170 + Math.sin(a) * 45, 11, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.fillStyle = C_RED;
-        ctx.beginPath();
-        ctx.arc(128, 170, 31, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#fffdf7';
-        ctx.beginPath();
-        ctx.arc(128, 170, 15, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = C_RED;
-        ctx.beginPath();
-        ctx.arc(128, 170, 7, 0, Math.PI * 2);
-        ctx.fill();
-        break;
-      }
-      case 2:
-        drawDot(ctx, 128, 98, 44, C_GREEN);
-        drawDot(ctx, 128, 242, 44, C_BLUE);
-        break;
-      case 3:
-        drawDot(ctx, 76, 86, 36, C_GREEN);
-        drawDot(ctx, 128, 170, 36, C_RED);
-        drawDot(ctx, 180, 254, 36, C_BLUE);
-        break;
-      case 4:
-        drawDot(ctx, 82, 102, 36, C_BLUE);
-        drawDot(ctx, 174, 102, 36, C_GREEN);
-        drawDot(ctx, 82, 238, 36, C_GREEN);
-        drawDot(ctx, 174, 238, 36, C_BLUE);
-        break;
-      case 5:
-        drawDot(ctx, 76, 86, 33, C_BLUE);
-        drawDot(ctx, 180, 86, 33, C_GREEN);
-        drawDot(ctx, 128, 170, 33, C_RED);
-        drawDot(ctx, 76, 254, 33, C_GREEN);
-        drawDot(ctx, 180, 254, 33, C_BLUE);
-        break;
-      case 6:
-        drawDot(ctx, 82, 72, 31, C_GREEN);
-        drawDot(ctx, 174, 72, 31, C_GREEN);
-        drawDot(ctx, 82, 182, 31, C_RED);
-        drawDot(ctx, 174, 182, 31, C_RED);
-        drawDot(ctx, 82, 266, 31, C_RED);
-        drawDot(ctx, 174, 266, 31, C_RED);
-        break;
-      case 7:
-        drawDot(ctx, 72, 64, 27, C_GREEN);
-        drawDot(ctx, 128, 94, 27, C_GREEN);
-        drawDot(ctx, 184, 124, 27, C_GREEN);
-        drawDot(ctx, 82, 200, 30, C_RED);
-        drawDot(ctx, 174, 200, 30, C_RED);
-        drawDot(ctx, 82, 276, 30, C_RED);
-        drawDot(ctx, 174, 276, 30, C_RED);
-        break;
-      case 8:
-        for (const cy of [64, 134, 206, 276]) {
-          drawDot(ctx, 82, cy, 28, C_BLUE);
-          drawDot(ctx, 174, cy, 28, C_BLUE);
-        }
-        break;
-      default:
-        [68, 170, 272].forEach((cy, row) => {
-          const color = row === 0 ? C_GREEN : row === 1 ? C_RED : C_BLUE;
-          drawDot(ctx, 62, cy, 26, color);
-          drawDot(ctx, 128, cy, 26, color);
-          drawDot(ctx, 194, cy, 26, color);
-        });
-    }
-    return;
+  const task = new Promise<void>((resolve) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      svgImageCache.set(kind, img);
+      refreshSingleTileTexture(kind);
+      svgLoadMap.delete(kind);
+      resolve();
+    };
+    img.onerror = () => {
+      svgLoadMap.delete(kind);
+      resolve();
+    };
+    img.src = getTileSvgUrl(kind);
+  });
+
+  svgLoadMap.set(kind, task);
+  return task;
+}
+
+export function renderTileFaceToCanvas(
+  canvas: HTMLCanvasElement,
+  kind: TileKind
+): void {
+  const targetW = TEX_W * TEX_SCALE;
+  const targetH = TEX_H * TEX_SCALE;
+  if (canvas.width !== targetW) canvas.width = targetW;
+  if (canvas.height !== targetH) canvas.height = targetH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  ctx.save();
+  ctx.clearRect(0, 0, targetW, targetH);
+  ctx.scale(TEX_SCALE, TEX_SCALE);
+  drawTileSubstrate(ctx);
+
+  const svgImg = svgImageCache.get(kind);
+  if (svgImg && svgImg.complete && svgImg.naturalWidth > 0) {
+    ctx.save();
+    // 极轻微的凹凸嵌入式阴影，让开源精绘 SVG 自然嵌在瓷白牌面上
+    ctx.shadowColor = 'rgba(20, 15, 10, 0.14)';
+    ctx.shadowBlur = 2.5;
+    ctx.shadowOffsetX = -1;
+    ctx.shadowOffsetY = -1;
+    ctx.drawImage(svgImg, 17, 18, 222, 304);
+    ctx.restore();
+  } else {
+    void loadSvgImage(kind);
   }
+  ctx.restore();
+}
 
-  if (kind < 27) {
-    // 条子
-    const rank = kind - 18 + 1;
-    switch (rank) {
-      case 1:
-        drawYaojiBird(ctx);
-        break;
-      case 2:
-        drawBamboo(ctx, 128, 46, 106, C_GREEN, 28);
-        drawBamboo(ctx, 128, 186, 106, C_BLUE, 28);
-        break;
-      case 3:
-        drawBamboo(ctx, 128, 46, 106, C_GREEN, 26);
-        drawBamboo(ctx, 82, 186, 106, C_BLUE, 26);
-        drawBamboo(ctx, 174, 186, 106, C_GREEN, 26);
-        break;
-      case 4:
-        drawBamboo(ctx, 82, 46, 106, C_BLUE, 26);
-        drawBamboo(ctx, 174, 46, 106, C_GREEN, 26);
-        drawBamboo(ctx, 82, 186, 106, C_GREEN, 26);
-        drawBamboo(ctx, 174, 186, 106, C_BLUE, 26);
-        break;
-      case 5:
-        drawBamboo(ctx, 64, 46, 102, C_GREEN, 24);
-        drawBamboo(ctx, 192, 46, 102, C_BLUE, 24);
-        drawBamboo(ctx, 128, 118, 102, C_RED, 24);
-        drawBamboo(ctx, 64, 190, 102, C_BLUE, 24);
-        drawBamboo(ctx, 192, 190, 102, C_GREEN, 24);
-        break;
-      case 6:
-        for (const x of [68, 128, 188]) {
-          drawBamboo(ctx, x, 46, 106, C_GREEN, 24);
-          drawBamboo(ctx, x, 186, 106, C_GREEN, 24);
-        }
-        break;
-      case 7:
-        drawBamboo(ctx, 128, 32, 82, C_RED, 23);
-        [68, 128, 188].forEach((x, idx) => {
-          drawBamboo(ctx, x, 128, 80, C_GREEN, 23);
-          drawBamboo(ctx, x, 224, 80, idx === 1 ? C_BLUE : C_GREEN, 23);
-        });
-        break;
-      case 8:
-        drawBamboo(ctx, 60, 46, 104, C_GREEN, 22);
-        drawBamboo(ctx, 196, 46, 104, C_GREEN, 22);
-        drawBamboo(ctx, 98, 50, 100, C_BLUE, 21, 24);
-        drawBamboo(ctx, 158, 50, 100, C_BLUE, 21, -24);
-
-        drawBamboo(ctx, 60, 188, 104, C_GREEN, 22);
-        drawBamboo(ctx, 196, 188, 104, C_GREEN, 22);
-        drawBamboo(ctx, 98, 188, 100, C_BLUE, 21, -24);
-        drawBamboo(ctx, 158, 188, 100, C_BLUE, 21, 24);
-        break;
-      default:
-        [64, 128, 192].forEach((x, col) => {
-          const c = col === 1 ? C_RED : col === 2 ? C_BLUE : C_GREEN;
-          drawBamboo(ctx, x, 34, 80, c, 22);
-          drawBamboo(ctx, x, 130, 80, c, 22);
-          drawBamboo(ctx, x, 226, 80, c, 22);
-        });
-    }
-    return;
+export function refreshTileFaceTextures(): void {
+  for (const kind of faceCache.keys()) {
+    refreshSingleTileTexture(kind);
   }
+}
 
-  // 字牌
-  if (kind === 33) {
-    ctx.strokeStyle = C_BLUE;
-    ctx.lineWidth = 12;
-    drawRoundedRectPath(ctx, 42, 46, TEX_W - 84, TEX_H - 92, 14);
-    ctx.stroke();
-
-    ctx.lineWidth = 5;
-    drawRoundedRectPath(ctx, 60, 64, TEX_W - 120, TEX_H - 128, 8);
-    ctx.stroke();
-
-    // 四角回纹
-    ctx.lineWidth = 5;
-    const corners: Array<[number, number, number, number]> = [
-      [60, 94, 90, 64],
-      [196, 94, 166, 64],
-      [60, 246, 90, 276],
-      [196, 246, 166, 276],
-    ];
-    for (const [x1, y1, x2, y2] of corners) {
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
-    }
-    return;
+export function preloadTileFaceAssets(): Promise<void> {
+  if (typeof Image === 'undefined') {
+    return Promise.resolve();
   }
-
-  const char = HONOR_CHARS[kind - 27] ?? '?';
-  const color = kind === 31 ? C_RED : kind === 32 ? C_GREEN : C_INK;
-  ctx.fillStyle = color;
-  ctx.strokeStyle = color;
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = 4;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = "900 186px 'Songti SC', 'STSong', 'Noto Serif CJK SC', serif";
-  ctx.strokeText(char, TEX_W / 2, 178);
-  ctx.fillText(char, TEX_W / 2, 178);
+  if (!preloadPromise) {
+    preloadPromise = Promise.all(
+      TILE_SVG_URLS.map((_, idx) => loadSvgImage(idx as TileKind))
+    ).then(() => {
+      refreshTileFaceTextures();
+    });
+  }
+  return preloadPromise;
 }
 
 export function getTileFaceTexture(
   kind: TileKind,
   anisotropy = 16
 ): THREE.CanvasTexture {
+  void preloadTileFaceAssets();
+
   const existing = faceCache.get(kind);
   if (existing) return existing;
 
-  const [canvas, ctx] = makeCanvas(TEX_W * TEX_SCALE, TEX_H * TEX_SCALE);
-  ctx.save();
-  ctx.scale(TEX_SCALE, TEX_SCALE);
-  drawTileFace(ctx, kind);
-  ctx.restore();
+  const [canvas] = makeCanvas(TEX_W * TEX_SCALE, TEX_H * TEX_SCALE);
+  renderTileFaceToCanvas(canvas, kind);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -599,6 +300,235 @@ export function getTingBadgeTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/**
+ * 温润编织竹席茶室地面纹理 (2048×2048)：
+ * 外圈暖釉实木边地板 + 多拼竹席纹路 + 织锦收边 + 午后右侧窗格斜射日光影
+ */
+export function getTatamiParlorTexture(anisotropy = 16): THREE.CanvasTexture {
+  if (tatamiParlorTex) return tatamiParlorTex;
+
+  const SIZE = 2048;
+  const [canvas, ctx] = makeCanvas(SIZE, SIZE);
+
+  // 1. 外围暖木地板基色
+  const woodGrad = ctx.createLinearGradient(0, 0, SIZE, SIZE);
+  woodGrad.addColorStop(0, '#7c522d');
+  woodGrad.addColorStop(0.5, '#6b4423');
+  woodGrad.addColorStop(1, '#583519');
+  ctx.fillStyle = woodGrad;
+  ctx.fillRect(0, 0, SIZE, SIZE);
+
+  // 细木地板拼接缝与木纹
+  ctx.strokeStyle = 'rgba(38, 20, 7, 0.34)';
+  ctx.lineWidth = 3;
+  for (let y = 0; y <= SIZE; y += 128) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(SIZE, y);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 420; i++) {
+    const y = (i * 53) % SIZE;
+    const x = (i * 197) % SIZE;
+    const len = 140 + (i % 5) * 70;
+    ctx.strokeStyle =
+      i % 2 === 0 ? 'rgba(255, 224, 178, 0.06)' : 'rgba(42, 22, 8, 0.1)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + len, y + ((i % 3) - 1) * 3);
+    ctx.stroke();
+  }
+
+  // 2. 中央榻榻米竹席雅间区块（占中心 82% 区域，留出周围暖木走廊边）
+  const pad = 184;
+  const inner = SIZE - pad * 2;
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(24, 14, 5, 0.42)';
+  ctx.shadowBlur = 24;
+  ctx.fillStyle = '#cfbc93';
+  ctx.fillRect(pad, pad, inner, inner);
+  ctx.restore();
+
+  // 围绕麻将桌排列的竹席分区（每块带精致编织纹理与深棕织锦边）
+  const mid = SIZE / 2;
+  const half = inner / 2;
+  const rects: Array<{
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    horizontal: boolean;
+  }> = [
+    { x: pad, y: pad, w: half, h: half * 0.68, horizontal: true },
+    { x: mid, y: pad, w: half, h: half * 0.68, horizontal: true },
+    { x: pad, y: pad + half * 0.68, w: half * 0.68, h: inner - half * 0.68, horizontal: false },
+    { x: mid + half * 0.32, y: pad + half * 0.68, w: half * 0.68, h: inner - half * 0.68, horizontal: false },
+    { x: pad + half * 0.68, y: pad + half * 0.68, w: half * 0.64, h: half * 0.64, horizontal: true },
+    { x: pad + half * 0.68, y: pad + half * 1.32, w: half * 0.64, h: inner - half * 1.32, horizontal: true },
+  ];
+
+  for (let rIdx = 0; rIdx < rects.length; rIdx++) {
+    const r = rects[rIdx]!;
+    const matGrad = ctx.createLinearGradient(r.x, r.y, r.x + r.w, r.y + r.h);
+    if (rIdx % 2 === 0) {
+      matGrad.addColorStop(0, '#d7c6a0');
+      matGrad.addColorStop(1, '#c5b186');
+    } else {
+      matGrad.addColorStop(0, '#cbb78d');
+      matGrad.addColorStop(1, '#dac9a2');
+    }
+    ctx.fillStyle = matGrad;
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+
+    // 细腻竹席苇草编织纹理
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(r.x, r.y, r.w, r.h);
+    ctx.clip();
+
+    const step = 7;
+    if (r.horizontal) {
+      for (let y = r.y; y < r.y + r.h; y += step) {
+        ctx.fillStyle =
+          Math.floor(y / step) % 2 === 0
+            ? 'rgba(130, 102, 58, 0.14)'
+            : 'rgba(255, 248, 228, 0.16)';
+        ctx.fillRect(r.x, y, r.w, 2.5);
+      }
+      for (let x = r.x; x < r.x + r.w; x += 48) {
+        ctx.fillStyle = 'rgba(105, 82, 46, 0.09)';
+        ctx.fillRect(x, r.y, 2, r.h);
+      }
+    } else {
+      for (let x = r.x; x < r.x + r.w; x += step) {
+        ctx.fillStyle =
+          Math.floor(x / step) % 2 === 0
+            ? 'rgba(130, 102, 58, 0.14)'
+            : 'rgba(255, 248, 228, 0.16)';
+        ctx.fillRect(x, r.y, 2.5, r.h);
+      }
+      for (let y = r.y; y < r.y + r.h; y += 48) {
+        ctx.fillStyle = 'rgba(105, 82, 46, 0.09)';
+        ctx.fillRect(r.x, y, r.w, 2);
+      }
+    }
+    ctx.restore();
+
+    // 榻榻米暗橄榄金边布条（heri）
+    ctx.strokeStyle = '#5a4931';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(r.x + 3, r.y + 3, r.w - 6, r.h - 6);
+    ctx.strokeStyle = 'rgba(218, 192, 134, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(r.x + 8, r.y + 8, r.w - 16, r.h - 16);
+  }
+
+  // 外缘精致双木压条
+  ctx.strokeStyle = '#472c14';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(pad - 6, pad - 6, inner + 12, inner + 12);
+
+  // 3. 右侧与右上午后暖阳木格窗光影投影（彻底打破平铺感）
+  ctx.save();
+  const sunGlow = ctx.createRadialGradient(
+    SIZE * 0.86,
+    SIZE * 0.24,
+    60,
+    SIZE * 0.65,
+    SIZE * 0.45,
+    SIZE * 0.72
+  );
+  sunGlow.addColorStop(0, 'rgba(255, 247, 214, 0.34)');
+  sunGlow.addColorStop(0.55, 'rgba(255, 243, 198, 0.12)');
+  sunGlow.addColorStop(1, 'rgba(255, 243, 198, 0)');
+  ctx.fillStyle = sunGlow;
+  ctx.fillRect(0, 0, SIZE, SIZE);
+
+  // 柔和斜向木窗格阴影
+  ctx.translate(SIZE * 0.78, SIZE * 0.48);
+  ctx.rotate(-0.42);
+  ctx.filter = 'blur(8px)';
+  ctx.fillStyle = 'rgba(54, 34, 14, 0.17)';
+  for (let gx = -520; gx <= 520; gx += 160) {
+    ctx.fillRect(gx, -760, 22, 1520);
+  }
+  for (let gy = -640; gy <= 640; gy += 190) {
+    ctx.fillRect(-620, gy, 1240, 24);
+  }
+  ctx.filter = 'none';
+  ctx.restore();
+
+  // 4. 牌桌底投影与四角柔和环境暗角（突出中央麻将桌）
+  const tableShadow = ctx.createRadialGradient(
+    SIZE / 2,
+    SIZE / 2,
+    380,
+    SIZE / 2,
+    SIZE / 2,
+    760
+  );
+  tableShadow.addColorStop(0, 'rgba(24, 16, 6, 0.38)');
+  tableShadow.addColorStop(0.7, 'rgba(24, 16, 6, 0.14)');
+  tableShadow.addColorStop(1, 'rgba(24, 16, 6, 0)');
+  ctx.fillStyle = tableShadow;
+  ctx.fillRect(0, 0, SIZE, SIZE);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = anisotropy;
+  tex.needsUpdate = true;
+  tatamiParlorTex = tex;
+  return tex;
+}
+
+/**
+ * 麻将桌暖柚木边框细木纹纹理
+ */
+export function getWoodRailTexture(anisotropy = 16): THREE.CanvasTexture {
+  if (woodRailTex) return woodRailTex;
+
+  const S = 512;
+  const [canvas, ctx] = makeCanvas(S, S);
+  const grad = ctx.createLinearGradient(0, 0, 0, S);
+  grad.addColorStop(0, '#8f592d');
+  grad.addColorStop(0.5, '#784620');
+  grad.addColorStop(1, '#5d3415');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, S, S);
+
+  for (let i = 0; i < 160; i++) {
+    const y = (i * 3.2) % S;
+    ctx.strokeStyle =
+      i % 3 === 0 ? 'rgba(255, 214, 156, 0.12)' : 'rgba(42, 20, 6, 0.16)';
+    ctx.lineWidth = 1.4 + (i % 3) * 0.8;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.bezierCurveTo(
+      S * 0.33,
+      y + Math.sin(i) * 5,
+      S * 0.66,
+      y - Math.cos(i) * 5,
+      S,
+      y
+    );
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = anisotropy;
+  tex.needsUpdate = true;
+  woodRailTex = tex;
+  return tex;
+}
+
 export interface CompassDrawState {
   circleNumber: number;
   targetCircles: 1 | 2 | 4 | null;
@@ -610,6 +540,9 @@ export interface CompassDrawState {
   activeSeat: SeatIndex | null;
 }
 
+/**
+ * 保留原版经典方形盘面布局，材质质感升级为“现实全自动麻将机嵌入式操作升降盘”
+ */
 export function drawCompassCanvas(
   canvas: HTMLCanvasElement,
   data: CompassDrawState
@@ -623,33 +556,68 @@ export function drawCompassCanvas(
   ctx.save();
   ctx.scale(scaleFactor, scaleFactor);
 
-  // 底座暗翡翠盘面
-  const bgGrad = ctx.createRadialGradient(S / 2, S / 2, 20, S / 2, S / 2, S * 0.52);
-  bgGrad.addColorStop(0, '#0f513d');
-  bgGrad.addColorStop(1, '#06261d');
-  ctx.fillStyle = bgGrad;
+  // 1. 现实全自动麻将机黑曜灰拉丝亚克力升降面板
+  const panelGrad = ctx.createLinearGradient(0, 0, S, S);
+  panelGrad.addColorStop(0, '#1f2825');
+  panelGrad.addColorStop(0.5, '#131a18');
+  panelGrad.addColorStop(1, '#0c1110');
+  ctx.fillStyle = panelGrad;
   ctx.fillRect(0, 0, S, S);
 
-  // 外圈金边线
-  ctx.strokeStyle = 'rgba(240, 200, 108, 0.85)';
-  ctx.lineWidth = 10;
-  drawRoundedRectPath(ctx, 12, 12, S - 24, S - 24, 34);
+  // 外缘精致金属导角压边
+  ctx.strokeStyle = 'rgba(218, 185, 114, 0.72)';
+  ctx.lineWidth = 6;
+  drawRoundedRectPath(ctx, 10, 10, S - 20, S - 20, 26);
   ctx.stroke();
 
-  // 中央小方盘
-  ctx.fillStyle = 'rgba(3, 24, 18, 0.94)';
-  drawRoundedRectPath(ctx, 88, 88, S - 176, S - 176, 24);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.lineWidth = 2;
+  drawRoundedRectPath(ctx, 18, 18, S - 36, S - 36, 20);
+  ctx.stroke();
+
+  // 2. 四角实体机升降/掷骰微缩金属按键点缀（极克制暗铜质感，绝不喧宾夺主）
+  const cornerBtns: Array<[number, number]> = [
+    [52, 52],
+    [S - 52, 52],
+    [52, S - 52],
+    [S - 52, S - 52],
+  ];
+  for (const [bx, by] of cornerBtns) {
+    ctx.fillStyle = '#090e0c';
+    ctx.beginPath();
+    ctx.arc(bx, by, 14, 0, Math.PI * 2);
+    ctx.fill();
+
+    const capGrad = ctx.createRadialGradient(bx - 2, by - 2, 1, bx, by, 10);
+    capGrad.addColorStop(0, '#4d5d56');
+    capGrad.addColorStop(1, '#1d2622');
+    ctx.fillStyle = capGrad;
+    ctx.beginPath();
+    ctx.arc(bx, by, 10, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(214, 180, 110, 0.4)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  }
+
+  // 3. 中央嵌入式墨黑钢化玻璃液晶显示区
+  const screenGrad = ctx.createLinearGradient(88, 88, S - 88, S - 88);
+  screenGrad.addColorStop(0, '#071310');
+  screenGrad.addColorStop(1, '#040a08');
+  ctx.fillStyle = screenGrad;
+  drawRoundedRectPath(ctx, 90, 90, S - 180, S - 180, 20);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(240, 200, 108, 0.62)';
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(214, 180, 110, 0.48)';
+  ctx.lineWidth = 3;
   ctx.stroke();
 
-  // 四个方向风位（0=下，1=右，2=上，3=左）
+  // 4. 四个方向实体背光风位指示灯按钮（0=下，1=右，2=上，3=左）
   const positions: Array<{ seat: SeatIndex; x: number; y: number }> = [
-    { seat: 2, x: S / 2, y: 44 },
-    { seat: 0, x: S / 2, y: S - 44 },
-    { seat: 3, x: 44, y: S / 2 },
-    { seat: 1, x: S - 44, y: S / 2 },
+    { seat: 2, x: S / 2, y: 46 },
+    { seat: 0, x: S / 2, y: S - 46 },
+    { seat: 3, x: 46, y: S / 2 },
+    { seat: 1, x: S - 46, y: S / 2 },
   ];
 
   ctx.textAlign = 'center';
@@ -661,33 +629,37 @@ export function drawCompassCanvas(
     ctx.save();
     ctx.translate(pos.x, pos.y);
     if (isActive) {
-      ctx.fillStyle = '#fbbf24';
-      ctx.shadowColor = 'rgba(251, 191, 36, 0.95)';
-      ctx.shadowBlur = 18;
-      drawRoundedRectPath(ctx, -47, -30, 94, 60, 14);
+      ctx.fillStyle = '#f59e0b';
+      ctx.shadowColor = 'rgba(251, 191, 36, 0.9)';
+      ctx.shadowBlur = 16;
+      drawRoundedRectPath(ctx, -46, -28, 92, 56, 12);
       ctx.fill();
       ctx.shadowBlur = 0;
-      ctx.fillStyle = '#451a03';
-    } else {
-      ctx.fillStyle = 'rgba(4, 28, 21, 0.82)';
-      drawRoundedRectPath(ctx, -42, -28, 84, 56, 12);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(254, 243, 199, 0.32)';
-      ctx.lineWidth = 2.5;
+
+      ctx.strokeStyle = '#fef3c7';
+      ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.fillStyle = '#fef3c7';
+      ctx.fillStyle = '#381602';
+    } else {
+      ctx.fillStyle = '#18221e';
+      drawRoundedRectPath(ctx, -42, -26, 84, 52, 10);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(214, 180, 110, 0.32)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#e7d5a8';
     }
-    ctx.font = "900 54px 'PingFang SC', sans-serif";
+    ctx.font = "900 48px 'PingFang SC', sans-serif";
     ctx.fillText(label, 0, 2);
     ctx.restore();
   }
 
-  // 中央信息文字（超大号高对比度 3 行）
+  // 5. 中央数码管余牌与圈局信息（清晰易读，保留原版 3 行信息）
   const reserved = getReservedWallCount(data.wallTailDrawnCount);
   const playable = Math.max(0, data.wallCount - reserved);
 
   ctx.fillStyle = '#fde68a';
-  ctx.font = "800 38px 'PingFang SC', sans-serif";
+  ctx.font = "800 36px 'PingFang SC', sans-serif";
   ctx.fillText(
     `第${data.circleNumber}圈${data.targetCircles ? `/${data.targetCircles}` : ''} · ${data.roundNumber}局`,
     S / 2,
@@ -695,8 +667,8 @@ export function drawCompassCanvas(
   );
 
   ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
-  ctx.shadowBlur = 10;
+  ctx.shadowColor = 'rgba(253, 224, 71, 0.25)';
+  ctx.shadowBlur = 12;
   ctx.fillStyle = playable <= 10 ? '#fda4af' : '#fde047';
   ctx.font = "900 76px 'PingFang SC', sans-serif";
   ctx.fillText(`余 ${playable} 张`, S / 2, 256);
@@ -705,6 +677,18 @@ export function drawCompassCanvas(
   ctx.fillStyle = '#6ee7b7';
   ctx.font = "800 34px 'PingFang SC', sans-serif";
   ctx.fillText(`庄 ${data.circleRotationProgress}/4 · 留${reserved}`, S / 2, 352);
+
+  // 钢化玻璃微弱斜角高光
+  ctx.save();
+  drawRoundedRectPath(ctx, 90, 90, S - 180, S - 180, 20);
+  ctx.clip();
+  const glassSheen = ctx.createLinearGradient(90, 90, 310, 310);
+  glassSheen.addColorStop(0, 'rgba(255, 255, 255, 0.08)');
+  glassSheen.addColorStop(0.45, 'rgba(255, 255, 255, 0.02)');
+  glassSheen.addColorStop(0.55, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = glassSheen;
+  ctx.fillRect(90, 90, S - 180, S - 180);
+  ctx.restore();
 
   ctx.restore();
 }

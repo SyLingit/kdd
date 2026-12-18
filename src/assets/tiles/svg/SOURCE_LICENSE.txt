@@ -1,0 +1,5 @@
+Sources:
+1. zddd312/mahjong-tiles (https://github.com/zddd312/mahjong-tiles) — src/{1m-9m,1s,z1-z7}.svg (17 tiles, derived from SyaoranHinata/I.Mahjong HK Chinese font)
+2. lietxia/mahjong_graphic (https://github.com/lietxia/mahjong_graphic) — Vectors 矢量图/SVG(透明背景 Transparent background)/{1p-9p,2s-9s}.svg (17 tiles)
+
+License: M+ FONTS / M+ Free Software License (Free to use, copy, modify, and distribute for commercial and non-commercial use; see upstream repos).

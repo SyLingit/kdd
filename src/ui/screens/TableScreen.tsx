@@ -1,8 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
+import tableBgUrl from '../../assets/images/table-bg.jpg';
 import { audioManager } from '../../audio/audioManager.ts';
 import type { SeatIndex } from '../../engine/types.ts';
 import { ActionBar } from '../components/ActionBar.tsx';
 import { EffectOverlay } from '../components/EffectOverlay.tsx';
+import {
+  OrnateCapsuleButton,
+  OrnatePlaqueButton,
+} from '../components/OrnateTeaUI.tsx';
 import { PlayerProfileModal } from '../components/PlayerProfileModal.tsx';
 import { PlayerSeat } from '../components/PlayerSeat.tsx';
 import { RulesModal } from '../components/RulesModal.tsx';
@@ -112,8 +117,15 @@ export function TableScreen({ controller }: TableScreenProps) {
   };
 
   return (
-    <div className="relative h-dvh w-dvw overflow-hidden bg-[#051812]">
-      {/* 底层全屏 Three.js 真 3D 麻将牌桌 */}
+    <div className="relative h-dvh w-dvw overflow-hidden bg-[#c4b08b]">
+      {/* 2.5D 高清实拍茶室空桌底图 */}
+      <img
+        src={tableBgUrl}
+        alt=""
+        className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center"
+      />
+
+      {/* 上层透明 Three.js 真 3D 麻将牌桌（透视与底图 1:1 标定对齐） */}
       <TableCanvas3D
         gameState={gameState}
         selectedTileId={selectedTileId}
@@ -129,9 +141,10 @@ export function TableScreen({ controller }: TableScreenProps) {
       <div className="pointer-events-none relative z-10 h-full w-full safe-table-pad flex flex-col justify-between">
         {/* 顶栏 */}
         <div className="flex items-start justify-between gap-2 px-1 sm:px-2 pt-0.5">
-          <div className="pointer-events-auto flex items-center gap-1.5">
-            <button
-              type="button"
+          <div className="pointer-events-auto flex items-center gap-1.5 flex-wrap">
+            <OrnateCapsuleButton
+              icon="home"
+              className="px-2.5 py-1 text-[11px]"
               onClick={() => {
                 if (isRoundEnded) {
                   exitToLobby();
@@ -140,41 +153,39 @@ export function TableScreen({ controller }: TableScreenProps) {
                   setConfirmExit(true);
                 }
               }}
-              className="px-2.5 py-1 rounded-lg bg-emerald-950/85 border border-amber-400/40 text-[11px] font-bold text-amber-200 cursor-pointer hover:bg-emerald-900 shadow"
             >
               大厅
-            </button>
-            <button
-              type="button"
+            </OrnateCapsuleButton>
+            <OrnateCapsuleButton
+              icon="book"
+              className="px-2.5 py-1 text-[11px]"
               onClick={() => {
                 audioManager.playUiClick();
                 setShowRules(true);
               }}
-              className="px-2.5 py-1 rounded-lg bg-emerald-950/85 border border-amber-400/40 text-[11px] font-bold text-amber-200 cursor-pointer hover:bg-emerald-900 shadow"
             >
               规则
-            </button>
-            <button
-              type="button"
+            </OrnateCapsuleButton>
+            <OrnateCapsuleButton
+              icon="gear"
+              className="px-2.5 py-1 text-[11px]"
               onClick={() => {
                 audioManager.playUiClick();
                 setShowSettings(true);
               }}
-              className="px-2.5 py-1 rounded-lg bg-emerald-950/85 border border-amber-400/40 text-[11px] font-bold text-amber-200 cursor-pointer hover:bg-emerald-900 shadow"
             >
               设置
-            </button>
-            <button
-              type="button"
+            </OrnateCapsuleButton>
+            <OrnateCapsuleButton
+              title="点击查看本场房规明细"
+              className="hidden md:inline-flex px-2.5 py-1 text-[11px]"
               onClick={() => {
                 audioManager.playUiClick();
                 setShowRules(true);
               }}
-              className="hidden md:inline-flex px-2 py-1 rounded-lg bg-black/45 border border-amber-400/30 text-[10px] font-bold text-amber-200/90 cursor-pointer hover:bg-emerald-950 shadow"
-              title="点击查看本场房规明细"
             >
               {rulesChipText}
-            </button>
+            </OrnateCapsuleButton>
           </div>
 
           <div className="pointer-events-auto">
@@ -184,24 +195,22 @@ export function TableScreen({ controller }: TableScreenProps) {
               isActiveTurn={activeSeat === 2}
               floatingDelta={seatFloatingDeltas[2] ?? null}
               compact
+              layout="horizontal"
               onClick={() => openProfile(2)}
             />
           </div>
 
           <div className="pointer-events-auto flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                audioManager.playUiClick();
-                setCameraPreset(
-                  cameraPreset === 'classic3d' ? 'high3d' : 'classic3d'
-                );
+            <div
+              className="flex items-center gap-0.5 rounded-full p-0.5"
+              style={{
+                background:
+                  'linear-gradient(180deg, #fffdf7 0%, #f7edd9 62%, #ebd9b8 100%)',
+                border: '1.5px solid #c29e5a',
+                boxShadow:
+                  '0 3px 10px rgba(72, 48, 16, 0.16), inset 0 0 0 1.5px rgba(255, 251, 240, 0.85)',
               }}
-              className="px-2 py-1 rounded-lg bg-emerald-950/85 border border-amber-400/40 text-[10px] sm:text-[11px] font-bold text-amber-200 cursor-pointer hover:bg-emerald-900 shadow"
             >
-              {cameraPreset === 'classic3d' ? '经典3D' : '高俯3D'}
-            </button>
-            <div className="flex items-center gap-0.5 bg-emerald-950/85 border border-amber-400/35 rounded-lg p-0.5 shadow">
               {(['slow', 'normal', 'fast'] as const).map((sp) => (
                 <button
                   key={sp}
@@ -210,10 +219,10 @@ export function TableScreen({ controller }: TableScreenProps) {
                     audioManager.playUiClick();
                     setSpeed(sp);
                   }}
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold cursor-pointer transition-colors ${
                     speed === sp
-                      ? 'bg-amber-400 text-amber-950'
-                      : 'text-emerald-100/75'
+                      ? 'bg-[#b89758] text-white shadow-sm'
+                      : 'text-[#5b4328] hover:text-[#3b2713]'
                   }`}
                 >
                   {sp === 'slow' ? '慢' : sp === 'normal' ? '中' : '快'}
@@ -223,7 +232,7 @@ export function TableScreen({ controller }: TableScreenProps) {
           </div>
         </div>
 
-        {/* 中部左右两家头像贴边 */}
+        {/* 中部左右两家雕花肖像徽章贴边 */}
         <div className="flex items-center justify-between px-1 sm:px-2 my-auto">
           <div className="pointer-events-auto">
             <PlayerSeat
@@ -232,6 +241,7 @@ export function TableScreen({ controller }: TableScreenProps) {
               isActiveTurn={activeSeat === 3}
               floatingDelta={seatFloatingDeltas[3] ?? null}
               compact
+              layout="vertical"
               onClick={() => openProfile(3)}
             />
           </div>
@@ -242,6 +252,7 @@ export function TableScreen({ controller }: TableScreenProps) {
               isActiveTurn={activeSeat === 1}
               floatingDelta={seatFloatingDeltas[1] ?? null}
               compact
+              layout="vertical"
               onClick={() => openProfile(1)}
             />
           </div>
@@ -321,10 +332,10 @@ export function TableScreen({ controller }: TableScreenProps) {
                   setShowTingWaits((v) => !v);
                 }}
                 aria-expanded={showTingWaits}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-bold shadow-lg flex items-center gap-1.5 cursor-pointer border transition-colors ${
+                className={`tea-pill px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
                   showTingWaits
-                    ? 'bg-emerald-900/95 border-amber-300 text-amber-200'
-                    : 'bg-emerald-950/90 border-amber-400/45 text-amber-100 hover:bg-emerald-900'
+                    ? 'ring-2 ring-[#279362] bg-[#fffbf2]'
+                    : 'hover:bg-[#fffbf2]'
                 }`}
               >
                 <span className="px-1 py-0.5 rounded bg-orange-500 text-white text-[10px] font-black leading-none">
@@ -340,42 +351,42 @@ export function TableScreen({ controller }: TableScreenProps) {
       {/* 终局查看牌桌复盘悬浮栏（置于右上空域，不遮挡任何一家摊牌） */}
       {isRoundEnded && inspectingTable && !showSummary && (
         <div
-          className="fixed z-30 flex items-center gap-2 glass-panel px-3 py-1.5 rounded-2xl animate-modal-pop shadow-xl"
+          className="fixed z-30 flex items-center gap-2 tea-modal-panel px-2.5 py-1.5 rounded-full animate-modal-pop shadow-xl"
           style={{
             top: 'calc(52px + env(safe-area-inset-top))',
             right: 'max(8px, env(safe-area-inset-right))',
           }}
         >
-          <button
-            type="button"
+          <OrnatePlaqueButton
+            variant="gold"
+            compact
             onClick={() => {
               audioManager.playUiClick();
               setInspectingTable(false);
             }}
-            className="gold-btn px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-black cursor-pointer"
           >
             回到结算
-          </button>
+          </OrnatePlaqueButton>
           {gameState.roundResult?.matchFinishedAfterRound ? (
-            <button
-              type="button"
+            <OrnatePlaqueButton
+              variant="jade"
+              compact
               onClick={() => {
                 audioManager.playUiClick();
                 setInspectingTable(false);
                 setShowSummary(true);
               }}
-              className="emerald-btn px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer"
             >
               查看总榜
-            </button>
+            </OrnatePlaqueButton>
           ) : (
-            <button
-              type="button"
+            <OrnatePlaqueButton
+              variant="jade"
+              compact
               onClick={nextRound}
-              className="emerald-btn px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer"
             >
               下一局
-            </button>
+            </OrnatePlaqueButton>
           )}
         </div>
       )}
@@ -385,19 +396,17 @@ export function TableScreen({ controller }: TableScreenProps) {
 
       {/* 轻量动作播报条 */}
       {actionToast && (
-        <div className="pointer-events-none fixed top-[60px] left-1/2 -translate-x-1/2 z-30 px-3.5 py-1 rounded-full bg-black/70 border border-amber-300/45 text-xs font-bold text-amber-200 shadow-lg">
+        <div className="pointer-events-none fixed top-[60px] left-1/2 -translate-x-1/2 z-30 px-3.5 py-1 rounded-full bg-[#faf4e6]/95 border border-[#c5a46c] text-xs font-bold text-[#452c11] shadow-lg">
           {actionToast}
         </div>
       )}
 
       {/* 返回大厅确认（进度自动保存） */}
       {confirmExit && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="glass-panel rounded-2xl w-full max-w-xs p-5 text-center space-y-4 animate-modal-pop">
-            <h3 className="text-base font-black text-amber-200">返回大厅？</h3>
-            <p className="text-xs text-emerald-100/85 leading-relaxed">
-              当前对局进度已<strong>自动存档</strong>，稍后在首页点击「继续游戏」即可无缝接着打完本场。
-            </p>
+        <div className="fixed inset-0 z-50 bg-[#2b1f10]/45 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="tea-modal-panel rounded-2xl w-full max-w-xs p-5 text-center space-y-4 animate-modal-pop">
+            <h3 className="text-base font-black text-[#422a10]">返回大厅？</h3>
+            <p className="text-xs text-[#73593a]">当前进度已自动保存</p>
             <div className="flex items-center justify-center gap-3">
               <button
                 type="button"
@@ -405,7 +414,7 @@ export function TableScreen({ controller }: TableScreenProps) {
                   audioManager.playUiClick();
                   setConfirmExit(false);
                 }}
-                className="px-4 py-1.5 rounded-xl bg-emerald-900 border border-amber-400/35 text-xs font-bold text-amber-100 cursor-pointer"
+                className="tea-pill px-4 py-1.5 rounded-xl text-xs font-bold cursor-pointer hover:bg-[#fffbf2]"
               >
                 继续对局
               </button>
@@ -415,7 +424,7 @@ export function TableScreen({ controller }: TableScreenProps) {
                   setConfirmExit(false);
                   exitToLobby();
                 }}
-                className="gold-btn px-4 py-1.5 rounded-xl text-xs font-black cursor-pointer"
+                className="tea-btn-gold px-4 py-1.5 rounded-xl text-xs font-black cursor-pointer"
               >
                 暂存回大厅
               </button>
