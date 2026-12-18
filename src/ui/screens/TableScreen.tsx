@@ -176,16 +176,6 @@ export function TableScreen({ controller }: TableScreenProps) {
             >
               设置
             </OrnateCapsuleButton>
-            <OrnateCapsuleButton
-              title="点击查看本场房规明细"
-              className="hidden md:inline-flex px-2.5 py-1 text-[11px]"
-              onClick={() => {
-                audioManager.playUiClick();
-                setShowRules(true);
-              }}
-            >
-              {rulesChipText}
-            </OrnateCapsuleButton>
           </div>
 
           <div className="pointer-events-auto absolute left-1/2 -translate-x-1/2 top-0.5">
@@ -200,7 +190,7 @@ export function TableScreen({ controller }: TableScreenProps) {
             />
           </div>
 
-          <div className="pointer-events-auto flex items-center gap-1.5">
+          <div className="pointer-events-auto flex flex-col items-end gap-1.5">
             <div
               className="flex items-center gap-0.5 rounded-full p-0.5"
               style={{
@@ -229,6 +219,18 @@ export function TableScreen({ controller }: TableScreenProps) {
                 </button>
               ))}
             </div>
+            {!(isRoundEnded && inspectingTable && !showSummary) && (
+              <OrnateCapsuleButton
+                title="点击查看本场房规明细"
+                className="hidden md:inline-flex px-2.5 py-0.5 text-[10px] sm:text-[11px]"
+                onClick={() => {
+                  audioManager.playUiClick();
+                  setShowRules(true);
+                }}
+              >
+                {rulesChipText}
+              </OrnateCapsuleButton>
+            )}
           </div>
         </div>
 
