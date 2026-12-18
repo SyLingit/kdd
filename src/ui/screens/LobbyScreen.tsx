@@ -189,7 +189,7 @@ export function LobbyScreen({
 
       {/* 中央主舞台：书法鎏金祥云大标题 + 中式花格牌匾主按钮组 */}
       <div className="relative z-10 w-full max-w-lg mx-auto my-auto flex flex-col items-center text-center gap-4 sm:gap-5 pb-4 sm:pb-6">
-        <OrnateTitleLogo className="w-[min(86vw,430px)] sm:w-[460px] h-auto" />
+        <OrnateTitleLogo className="w-[min(88vw,480px)] sm:w-[520px] h-auto" />
 
         <div className="w-64 sm:w-72 mx-auto flex flex-col gap-3">
           {savedMatch && (

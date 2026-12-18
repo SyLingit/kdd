@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react';
+import lobbyTitleUrl from '../../assets/images/lobby-title.png';
 
 export type TeaIconName =
   | 'home'
@@ -80,119 +81,12 @@ export function TeaIcon({
 
 export function OrnateTitleLogo({ className = '' }: { className?: string }) {
   return (
-    <svg
-      viewBox="0 0 640 132"
-      className={`select-none overflow-visible drop-shadow-[0_6px_14px_rgba(74,44,10,0.28)] ${className}`}
-      role="img"
-      aria-label="山西扣点麻将"
-    >
-      <defs>
-        <linearGradient id="titleGoldFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#fff9df" />
-          <stop offset="35%" stopColor="#f4d88c" />
-          <stop offset="72%" stopColor="#d9a64c" />
-          <stop offset="100%" stopColor="#a8701d" />
-        </linearGradient>
-        <linearGradient id="cloudGoldFill" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#fbe9b4" />
-          <stop offset="100%" stopColor="#be8934" />
-        </linearGradient>
-      </defs>
-
-      {/* 左侧金色祥云托纹 */}
-      <g opacity="0.96">
-        <path
-          d="M78 104c-11 0-18-6-18-13 0-7 6-12 13-12 4 0 8 2 10 5 3-7 10-12 19-12 11 0 20 7 22 17 4-2 9-2 13 0 6 3 9 9 6 15H78Z"
-          fill="url(#cloudGoldFill)"
-          stroke="#754912"
-          strokeWidth="2.5"
-        />
-        <path
-          d="M90 100c-5 0-9-3-9-7 0-4 4-7 9-7"
-          fill="none"
-          stroke="#fff3cb"
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-      </g>
-
-      {/* 右侧金色祥云托纹 */}
-      <g opacity="0.96">
-        <path
-          d="M446 105c-4-5-2-12 4-15 4-2 9-2 13 0 2-10 11-17 22-17 9 0 16 5 19 12 2-3 6-5 10-5 7 0 13 5 13 12 0 7-7 13-18 13h-63Z"
-          fill="url(#cloudGoldFill)"
-          stroke="#754912"
-          strokeWidth="2.5"
-        />
-        <path
-          d="M498 100c5 0 9-3 9-7 0-4-4-7-9-7"
-          fill="none"
-          stroke="#fff3cb"
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-      </g>
-
-      {/* 书法鎏金大字（带暖铜描边厚度） */}
-      <text
-        x="298"
-        y="84"
-        textAnchor="middle"
-        fontSize="74"
-        fontWeight="900"
-        letterSpacing="8"
-        fill="url(#titleGoldFill)"
-        stroke="#6e4814"
-        strokeWidth="9"
-        strokeLinejoin="round"
-        paintOrder="stroke fill"
-        style={{
-          fontFamily:
-            "'Kaiti SC', 'STKaiti', 'Songti SC', 'STSong', 'Noto Serif CJK SC', serif",
-        }}
-      >
-        山西扣点麻将
-      </text>
-
-      {/* 朱红雕花「晋」字方印 */}
-      <g transform="translate(556, 62)">
-        <rect
-          x="0"
-          y="0"
-          width="34"
-          height="34"
-          rx="5"
-          fill="#b91c1c"
-          stroke="#f8d8ce"
-          strokeWidth="1.6"
-        />
-        <rect
-          x="3.5"
-          y="3.5"
-          width="27"
-          height="27"
-          rx="3"
-          fill="none"
-          stroke="#fca5a5"
-          strokeWidth="0.9"
-          opacity="0.7"
-        />
-        <text
-          x="17"
-          y="24"
-          textAnchor="middle"
-          fontSize="19"
-          fontWeight="900"
-          fill="#fff5f2"
-          style={{
-            fontFamily:
-              "'Songti SC', 'STSong', 'Kaiti SC', 'Noto Serif CJK SC', serif",
-          }}
-        >
-          晋
-        </text>
-      </g>
-    </svg>
+    <img
+      src={lobbyTitleUrl}
+      alt="山西扣点麻将"
+      draggable={false}
+      className={`select-none pointer-events-none drop-shadow-[0_6px_14px_rgba(74,44,10,0.28)] ${className}`}
+    />
   );
 }
 
