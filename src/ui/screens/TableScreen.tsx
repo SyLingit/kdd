@@ -563,10 +563,6 @@ export function TableScreen({ controller }: TableScreenProps) {
       {showRoomConfig && (
         <RoomConfigModal
           activeRules={gameState.config.rules}
-          targetCircles={gameState.config.targetCircles}
-          circleNumber={displayCircle}
-          roundNumber={gameState.roundNumber}
-          speed={speed}
           onClose={() => setShowRoomConfig(false)}
         />
       )}
