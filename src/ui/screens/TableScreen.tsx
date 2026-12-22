@@ -12,6 +12,7 @@ import {
 } from '../components/OrnateTeaUI.tsx';
 import { PlayerProfileModal } from '../components/PlayerProfileModal.tsx';
 import { PlayerSeat } from '../components/PlayerSeat.tsx';
+import { RoomConfigModal } from '../components/RoomConfigModal.tsx';
 import { RulesModal } from '../components/RulesModal.tsx';
 import { SettingsModal } from '../components/SettingsModal.tsx';
 import { TableCanvas3D } from '../components/TableCanvas3D.tsx';
@@ -26,6 +27,7 @@ interface TableScreenProps {
 
 export function TableScreen({ controller }: TableScreenProps) {
   const [showRules, setShowRules] = useState(false);
+  const [showRoomConfig, setShowRoomConfig] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
   const [confirmExit, setConfirmExit] = useState(false);
@@ -337,11 +339,11 @@ export function TableScreen({ controller }: TableScreenProps) {
             </div>
             {!(isRoundEnded && inspectingTable && !showSummary) && (
               <OrnateCapsuleButton
-                title="点击查看本场房规明细"
+                title="点击查看当前房间设置"
                 className="hidden md:inline-flex px-2.5 py-0.5 text-[10px] sm:text-[11px]"
                 onClick={() => {
                   audioManager.playUiClick();
-                  setShowRules(true);
+                  setShowRoomConfig(true);
                 }}
               >
                 {rulesChipText}
@@ -557,7 +559,17 @@ export function TableScreen({ controller }: TableScreenProps) {
         </div>
       )}
 
-      {/* 规则、设置与玩家档案弹窗 */}
+      {/* 规则、房间设置、设置与玩家档案弹窗 */}
+      {showRoomConfig && (
+        <RoomConfigModal
+          activeRules={gameState.config.rules}
+          targetCircles={gameState.config.targetCircles}
+          circleNumber={displayCircle}
+          roundNumber={gameState.roundNumber}
+          speed={speed}
+          onClose={() => setShowRoomConfig(false)}
+        />
+      )}
       {showRules && (
         <RulesModal
           activeRules={gameState.config.rules}
