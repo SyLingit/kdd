@@ -294,29 +294,16 @@ export function TableScreen({ controller }: TableScreenProps) {
             </div>
           </div>
 
-          <div className="pointer-events-auto absolute left-1/2 -translate-x-1/2 top-0.5">
-            <div className="[@media(max-height:500px)]:hidden">
-              <PlayerSeat
-                player={p2}
-                isDealer={gameState.dealerSeat === 2}
-                isActiveTurn={activeSeat === 2}
-                floatingDelta={seatFloatingDeltas[2] ?? null}
-                compact
-                layout="vertical"
-                onClick={() => openProfile(2)}
-              />
-            </div>
-            <div className="hidden [@media(max-height:500px)]:block">
-              <PlayerSeat
-                player={p2}
-                isDealer={gameState.dealerSeat === 2}
-                isActiveTurn={activeSeat === 2}
-                floatingDelta={seatFloatingDeltas[2] ?? null}
-                compact
-                layout="horizontal"
-                onClick={() => openProfile(2)}
-              />
-            </div>
+          <div className="pointer-events-auto absolute left-1/2 -translate-x-1/2 top-0.5 [@media(max-height:500px)]:top-0 [@media(max-height:500px)]:scale-[0.82] [@media(max-height:500px)]:origin-top">
+            <PlayerSeat
+              player={p2}
+              isDealer={gameState.dealerSeat === 2}
+              isActiveTurn={activeSeat === 2}
+              floatingDelta={seatFloatingDeltas[2] ?? null}
+              compact
+              layout="vertical"
+              onClick={() => openProfile(2)}
+            />
           </div>
 
           <div className="pointer-events-auto flex flex-col items-end gap-1.5">
@@ -533,7 +520,7 @@ export function TableScreen({ controller }: TableScreenProps) {
 
       {/* 轻量动作播报条（避开顶部居中「玉兰姐姐」牌匾） */}
       {actionToast && (
-        <div className="pointer-events-none fixed top-[106px] [@media(max-height:500px)]:top-[42px] left-1/2 -translate-x-1/2 z-30 px-3.5 [@media(max-height:500px)]:px-2.5 py-1 [@media(max-height:500px)]:py-0.5 rounded-full bg-[#faf4e6]/95 border border-[#c5a46c] text-xs [@media(max-height:500px)]:text-[10px] font-bold text-[#452c11] shadow-lg">
+        <div className="pointer-events-none fixed top-[106px] [@media(max-height:500px)]:top-[62px] left-1/2 -translate-x-1/2 z-30 px-3.5 [@media(max-height:500px)]:px-2.5 py-1 [@media(max-height:500px)]:py-0.5 rounded-full bg-[#faf4e6]/95 border border-[#c5a46c] text-xs [@media(max-height:500px)]:text-[10px] font-bold text-[#452c11] shadow-lg">
           {actionToast}
         </div>
       )}
