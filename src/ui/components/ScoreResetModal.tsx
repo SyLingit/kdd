@@ -105,7 +105,7 @@ export function ScoreResetModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
-      <div className="glass-panel rounded-2xl w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden animate-modal-pop">
+      <div className="glass-panel rounded-2xl w-full max-w-lg max-h-[92dvh] [@media(max-height:500px)]:max-h-[96dvh] flex flex-col overflow-hidden animate-modal-pop">
         <div className="shrink-0 px-4 py-2.5 border-b border-amber-400/35 flex items-center justify-between mahjong-wood-frame">
           <div>
             <h2 className="text-base sm:text-lg font-black text-amber-200">
@@ -124,7 +124,7 @@ export function ScoreResetModal({
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-3 text-xs sm:text-sm">
+        <div className="flex-1 min-h-0 overflow-y-auto tea-scroll p-3 sm:p-4 [@media(max-height:500px)]:p-2.5 space-y-3 [@media(max-height:500px)]:space-y-2 text-xs sm:text-sm">
           {/* 0. 自定义玩家 ID（最多 7 字） */}
           <div className="rounded-xl bg-emerald-950/75 border border-amber-400/25 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">

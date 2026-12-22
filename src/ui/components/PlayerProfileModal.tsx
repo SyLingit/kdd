@@ -58,7 +58,7 @@ export function PlayerProfileModal({
       onClick={onClose}
     >
       <div
-        className="glass-panel rounded-2xl w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden animate-modal-pop"
+        className="glass-panel rounded-2xl w-full max-w-md max-h-[92dvh] [@media(max-height:500px)]:max-h-[96dvh] flex flex-col overflow-hidden animate-modal-pop"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 头部：头像、风位、性格标签 */}
@@ -97,7 +97,7 @@ export function PlayerProfileModal({
         </div>
 
         {/* 主体：胜率大卡 + 可扩展网格 */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-3">
+        <div className="flex-1 min-h-0 overflow-y-auto tea-scroll p-3 sm:p-4 [@media(max-height:500px)]:p-2.5 space-y-3 [@media(max-height:500px)]:space-y-2">
           {/* 3项核心亮点 */}
           <div className="grid grid-cols-3 gap-2 text-center">
             <div className="rounded-xl bg-amber-400/15 border border-amber-300/55 py-2 px-1">

@@ -15,7 +15,7 @@ export function InstallGuideModal({
 }: InstallGuideModalProps) {
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3">
-      <div className="glass-panel rounded-2xl w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden animate-modal-pop">
+      <div className="glass-panel rounded-2xl w-full max-w-lg max-h-[90dvh] [@media(max-height:500px)]:max-h-[96dvh] flex flex-col overflow-hidden animate-modal-pop">
         <div className="px-5 py-3 border-b border-amber-400/35 flex items-center justify-between mahjong-wood-frame">
           <h2 className="text-base sm:text-lg font-black text-amber-200">
             安装到 iPhone 桌面 · 离线畅玩
@@ -32,7 +32,7 @@ export function InstallGuideModal({
           </button>
         </div>
 
-        <div className="p-4 overflow-y-auto space-y-3.5 text-xs sm:text-sm text-emerald-50/90 leading-relaxed">
+        <div className="flex-1 min-h-0 p-4 [@media(max-height:500px)]:p-3 overflow-y-auto tea-scroll space-y-3.5 [@media(max-height:500px)]:space-y-2.5 text-xs sm:text-sm text-emerald-50/90 leading-relaxed">
           {/* 当前离线缓存状态 */}
           <div className="rounded-xl bg-emerald-950/80 border border-amber-400/30 p-3 flex items-center justify-between gap-2">
             <div>

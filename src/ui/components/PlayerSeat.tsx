@@ -159,8 +159,10 @@ export function PlayerSeat({
       type="button"
       onClick={onClick}
       title={`查看 ${profile.name} 战绩`}
-      className={`relative flex items-center cursor-pointer select-none text-left transition-all hover:brightness-105 active:scale-[0.99] pl-9 sm:pl-10 pr-3.5 py-1 sm:py-1.5 rounded-full ${
-        compact ? 'min-w-[120px]' : 'min-w-[140px]'
+      className={`relative flex items-center cursor-pointer select-none text-left transition-all hover:brightness-105 active:scale-[0.99] pl-9 sm:pl-10 pr-3.5 py-1 sm:py-1.5 [@media(max-height:500px)]:py-0.5 [@media(max-height:500px)]:pl-8 [@media(max-height:500px)]:pr-2.5 rounded-full ${
+        compact
+          ? 'min-w-[120px] [@media(max-height:500px)]:min-w-[104px]'
+          : 'min-w-[140px]'
       }`}
       style={{
         background:
@@ -173,7 +175,7 @@ export function PlayerSeat({
     >
       {/* 左侧圆形双金边头像 */}
       <div
-        className="absolute left-0 top-1/2 -translate-y-1/2 w-10 h-10 sm:w-12 sm:h-12 rounded-full p-[2px] shadow-md"
+        className="absolute left-0 top-1/2 -translate-y-1/2 w-10 h-10 sm:w-12 sm:h-12 [@media(max-height:500px)]:w-8 [@media(max-height:500px)]:h-8 rounded-full p-[2px] shadow-md"
         style={{
           background: 'linear-gradient(180deg, #fae8b4 0%, #b8842e 100%)',
           border: '1.5px solid #8c5e18',

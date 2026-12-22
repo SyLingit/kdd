@@ -157,7 +157,9 @@ export function OrnatePlaqueButton({
       type="button"
       onClick={onClick}
       className={`group relative flex items-center justify-center cursor-pointer select-none transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0.5 active:scale-[0.98] ${
-        compact ? 'h-10 px-5' : 'h-[54px] sm:h-[60px] px-7'
+        compact
+          ? 'h-10 px-5'
+          : 'h-[54px] sm:h-[60px] [@media(max-height:500px)]:h-[42px] px-7'
       } ${p.glow} ${className}`}
     >
       <svg
@@ -214,7 +216,9 @@ export function OrnatePlaqueButton({
 
       <span
         className={`relative z-10 flex items-center justify-center gap-2 font-black tracking-wider ${
-          compact ? 'text-xs sm:text-sm' : 'text-base sm:text-lg'
+          compact
+            ? 'text-xs sm:text-sm'
+            : 'text-base sm:text-lg [@media(max-height:500px)]:text-sm'
         } ${p.textClass}`}
         style={{
           textShadow:

@@ -115,7 +115,7 @@ export function LobbyScreen({
     : '';
 
   return (
-    <div className="relative h-dvh w-dvw overflow-hidden flex flex-col justify-between safe-table-pad px-3 sm:px-6 py-3 sm:py-5">
+    <div className="relative h-dvh w-dvw overflow-hidden flex flex-col justify-between safe-table-pad px-3 sm:px-6 py-3 sm:py-5 [@media(max-height:500px)]:py-1.5">
       <img
         src={lobbyBg}
         alt=""
@@ -187,10 +187,10 @@ export function LobbyScreen({
       </div>
 
       {/* 中央主舞台：书法鎏金祥云大标题 + 中式花格牌匾主按钮组 */}
-      <div className="relative z-10 w-full max-w-lg mx-auto my-auto flex flex-col items-center text-center gap-4 sm:gap-5 pb-4 sm:pb-6">
-        <OrnateTitleLogo className="w-[min(88vw,480px)] sm:w-[520px] h-auto" />
+      <div className="relative z-10 w-full max-w-lg mx-auto my-auto flex flex-col items-center text-center gap-4 sm:gap-5 pb-4 sm:pb-6 [@media(max-height:500px)]:gap-2 [@media(max-height:500px)]:pb-1">
+        <OrnateTitleLogo className="w-[min(88vw,480px)] sm:w-[520px] [@media(max-height:500px)]:w-[290px] h-auto" />
 
-        <div className="w-64 sm:w-72 mx-auto flex flex-col gap-3">
+        <div className="w-64 sm:w-72 [@media(max-height:500px)]:w-60 mx-auto flex flex-col gap-3 [@media(max-height:500px)]:gap-2">
           {savedMatch && (
             <OrnatePlaqueButton variant="gold" onClick={onResumeMatch}>
               <span>继续游戏</span>

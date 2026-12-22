@@ -271,9 +271,154 @@
   animation: calligraphyImpact 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes effectSeatPop {
+  0% {
+    opacity: 0;
+    transform: scale(1.42);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(0.96);
+  }
+  34% {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+  78% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.94);
+  }
+}
+
+.animate-effect-seat-pop {
+  animation: effectSeatPop 0.86s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes effectStampSlam {
+  0% {
+    opacity: 0;
+    transform: scale(2.1) rotate(-10deg);
+  }
+  16% {
+    opacity: 1;
+    transform: scale(0.92) rotate(2deg);
+  }
+  26% {
+    transform: scale(1.04) rotate(0deg);
+  }
+  80% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.95);
+  }
+}
+
+.animate-effect-stamp {
+  animation: effectStampSlam 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes effectScrollUnfold {
+  0% {
+    opacity: 0;
+    transform: scale(1.42);
+  }
+  12% {
+    opacity: 1;
+    transform: scale(0.96);
+  }
+  22% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  84% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+  }
+}
+
+.animate-effect-scroll {
+  animation: effectScrollUnfold 2.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes effectDrawFade {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.94);
+  }
+  22% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  76% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+}
+
+.animate-effect-draw {
+  animation: effectDrawFade 1.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes effectGoldSheen {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.72;
+  }
+  80% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: translateX(190%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.animate-effect-sheen {
+  animation: effectGoldSheen 0.9s ease-out 0.12s forwards;
+}
+
 .safe-table-pad {
   padding-left: max(8px, env(safe-area-inset-left));
   padding-right: max(8px, env(safe-area-inset-right));
   padding-top: max(4px, env(safe-area-inset-top));
   padding-bottom: max(6px, env(safe-area-inset-bottom));
+}
+
+/* 可见金色细滚动条（提示矮横屏弹窗下方仍有可滚动内容） */
+.tea-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(198, 154, 68, 0.78) rgba(40, 28, 12, 0.14);
+}
+.tea-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.tea-scroll::-webkit-scrollbar-track {
+  background: rgba(40, 28, 12, 0.14);
+  border-radius: 9999px;
+}
+.tea-scroll::-webkit-scrollbar-thumb {
+  background: rgba(198, 154, 68, 0.78);
+  border-radius: 9999px;
+}
+.tea-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(218, 174, 82, 0.96);
 }

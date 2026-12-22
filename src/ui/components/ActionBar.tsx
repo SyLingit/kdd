@@ -98,7 +98,7 @@ export function ActionBar({
             onClick={() => onClaim({ type: 'exposed_kong' })}
             className="tea-btn-gold px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-black cursor-pointer"
           >
-            明杠
+            杠
           </button>
         )}
         {humanClaimOptions.includes('pong') && (
@@ -148,6 +148,10 @@ export function ActionBar({
       ? tileKindOf(human.drawnTileId)
       : undefined;
 
+  const totalKongChoices =
+    humanLegalActions.canConcealedKongKinds.length +
+    humanLegalActions.canAddedKongKinds.length;
+
   return (
     <div className="flex items-center gap-1.5 tea-modal-panel px-2.5 py-1 rounded-xl animate-modal-pop">
       {drawnKind !== undefined && (
@@ -183,7 +187,7 @@ export function ActionBar({
           onClick={() => onConcealedKong(k)}
           className="tea-btn-gold px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-black cursor-pointer"
         >
-          暗杠 {getTileName(k)}
+          {totalKongChoices > 1 ? `杠 ${getTileName(k)}` : '杠'}
         </button>
       ))}
       {humanLegalActions.canAddedKongKinds.map((k) => (
@@ -193,7 +197,7 @@ export function ActionBar({
           onClick={() => onAddedKong(k)}
           className="tea-btn-gold px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-black cursor-pointer"
         >
-          补杠 {getTileName(k)}
+          {totalKongChoices > 1 ? `杠 ${getTileName(k)}` : '杠'}
         </button>
       ))}
       {showTingPass && (

@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { getTileSvgUrl, TILE_SVG_URLS } from '../assets/tiles/tileSvgAssets.ts';
-import { getReservedWallCount } from '../engine/tiles.ts';
 import type { SeatIndex, TileKind, Wind } from '../engine/types.ts';
 import { WIND_LABELS } from '../ui/constants/players.ts';
 
@@ -601,9 +600,9 @@ export function drawCompassCanvas(
     ctx.stroke();
   }
 
-  // 3. 中央嵌入式墨黑钢化玻璃液晶显示区
+  // 3. 中央嵌入式墨黑钢化底板 + 圆形内凹电动骰盅盘（方案 B：圈局余牌常驻顶栏左上）
   const screenGrad = ctx.createLinearGradient(88, 88, S - 88, S - 88);
-  screenGrad.addColorStop(0, '#071310');
+  screenGrad.addColorStop(0, '#0a1914');
   screenGrad.addColorStop(1, '#040a08');
   ctx.fillStyle = screenGrad;
   drawRoundedRectPath(ctx, 90, 90, S - 180, S - 180, 20);
@@ -611,6 +610,42 @@ export function drawCompassCanvas(
   ctx.strokeStyle = 'rgba(214, 180, 110, 0.48)';
   ctx.lineWidth = 3;
   ctx.stroke();
+
+  // 镂空中央圆形骰盅窗（由 3D 真下沉凹槽与齐平透明玻璃窗承接）
+  const bowlR = 116;
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, bowlR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 圆孔外缘齐平双金线边框与 12 刻度暗金微点
+  ctx.strokeStyle = 'rgba(218, 185, 114, 0.72)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, bowlR + 2, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(218, 185, 114, 0.30)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, bowlR + 12, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 12 刻度暗金微点（绕齐平金环外沿点缀）
+  for (let i = 0; i < 12; i++) {
+    const ang = (i * Math.PI * 2) / 12;
+    const isCardinal = i % 3 === 0;
+    const tx = S / 2 + Math.cos(ang) * (bowlR + 20);
+    const ty = S / 2 + Math.sin(ang) * (bowlR + 20);
+    ctx.fillStyle = isCardinal
+      ? 'rgba(253, 224, 71, 0.6)'
+      : 'rgba(218, 185, 114, 0.3)';
+    ctx.beginPath();
+    ctx.arc(tx, ty, isCardinal ? 3.2 : 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // 4. 四个方向实体背光风位指示灯按钮（0=下，1=右，2=上，3=左）
   const positions: Array<{ seat: SeatIndex; x: number; y: number }> = [
@@ -653,30 +688,6 @@ export function drawCompassCanvas(
     ctx.fillText(label, 0, 2);
     ctx.restore();
   }
-
-  // 5. 中央数码管余牌与圈局信息（清晰易读，保留原版 3 行信息）
-  const reserved = getReservedWallCount(data.wallTailDrawnCount);
-  const playable = Math.max(0, data.wallCount - reserved);
-
-  ctx.fillStyle = '#fde68a';
-  ctx.font = "800 36px 'PingFang SC', sans-serif";
-  ctx.fillText(
-    `第${data.circleNumber}圈${data.targetCircles ? `/${data.targetCircles}` : ''} · ${data.roundNumber}局`,
-    S / 2,
-    154
-  );
-
-  ctx.save();
-  ctx.shadowColor = 'rgba(253, 224, 71, 0.25)';
-  ctx.shadowBlur = 12;
-  ctx.fillStyle = playable <= 10 ? '#fda4af' : '#fde047';
-  ctx.font = "900 76px 'PingFang SC', sans-serif";
-  ctx.fillText(`余 ${playable} 张`, S / 2, 256);
-  ctx.restore();
-
-  ctx.fillStyle = '#6ee7b7';
-  ctx.font = "800 34px 'PingFang SC', sans-serif";
-  ctx.fillText(`庄 ${data.circleRotationProgress}/4 · 留${reserved}`, S / 2, 352);
 
   // 钢化玻璃微弱斜角高光
   ctx.save();

@@ -81,7 +81,7 @@ export function NewMatchModal({
 
   return (
     <div className="fixed inset-0 z-40 bg-[#2b1f10]/45 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
-      <div className="tea-modal-panel rounded-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden animate-modal-pop">
+      <div className="tea-modal-panel rounded-2xl w-full max-w-2xl max-h-[92dvh] [@media(max-height:500px)]:max-h-[96dvh] flex flex-col overflow-hidden animate-modal-pop">
         {/* 头部 */}
         <div className="shrink-0 px-4 py-2.5 flex items-center justify-between tea-modal-header">
           <h2 className="text-base sm:text-lg font-black text-[#422a10]">
@@ -100,7 +100,7 @@ export function NewMatchModal({
         </div>
 
         {/* 主体可滚动区 */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-3 text-xs sm:text-sm">
+        <div className="flex-1 min-h-0 overflow-y-auto tea-scroll p-3 sm:p-4 [@media(max-height:500px)]:p-2.5 space-y-3 [@media(max-height:500px)]:space-y-2 text-xs sm:text-sm">
           {/* 1. 圈数与 AI 节奏 */}
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
             <div className="sm:col-span-8 rounded-xl tea-card p-2.5 space-y-1.5">

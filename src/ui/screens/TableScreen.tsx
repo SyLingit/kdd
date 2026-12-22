@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import tableBgUrl from '../../assets/images/table-bg.jpg';
 import { audioManager } from '../../audio/audioManager.ts';
+import { getReservedWallCount } from '../../engine/tiles.ts';
 import type { SeatIndex } from '../../engine/types.ts';
+import type { SeatScreenAnchors } from '../../scene3d/MahjongScene3D.ts';
 import { ActionBar } from '../components/ActionBar.tsx';
 import { EffectOverlay } from '../components/EffectOverlay.tsx';
 import {
@@ -31,6 +33,10 @@ export function TableScreen({ controller }: TableScreenProps) {
   const [readyResultRound, setReadyResultRound] = useState<number | null>(null);
   const [showTingWaits, setShowTingWaits] = useState(false);
   const [inspectProfileSeat, setInspectProfileSeat] = useState<SeatIndex | null>(null);
+  const [huFreezeVignette, setHuFreezeVignette] = useState(false);
+  const [skipRevealToken, setSkipRevealToken] = useState(0);
+  const [showSkipHint, setShowSkipHint] = useState(false);
+  const [seatAnchors, setSeatAnchors] = useState<SeatScreenAnchors | null>(null);
 
   const {
     gameState,
@@ -46,6 +52,9 @@ export function TableScreen({ controller }: TableScreenProps) {
     latestEffect,
     shakeToken,
     seatFloatingDeltas,
+    dealContext,
+    isDealing,
+    completeDealing,
     seatCareerStats,
     humanLegalActions,
     humanClaimOptions,
@@ -74,19 +83,29 @@ export function TableScreen({ controller }: TableScreenProps) {
     setShowTingWaits(false);
   }, [gameState?.roundNumber, gameState?.players[0]?.isTing]);
 
-  // 终局先留 ~1.05s 给 3D 四家摊牌与胡牌/荒庄动画展示，再自动弹出结算面板
+  // 终局演出由 3D 导演精准回调触发弹出结算，保留 3600ms 切后台兜底定时器防卡死
   useEffect(() => {
     if (!gameState) return;
     if (gameState.phase !== 'round_over' && gameState.phase !== 'match_over') {
       setInspectingTable(false);
       setReadyResultRound(null);
+      setHuFreezeVignette(false);
+      setShowSkipHint(false);
       return;
     }
     const roundNum = gameState.roundNumber;
-    const timer = window.setTimeout(() => {
+    const hintTimer = window.setTimeout(() => {
+      setShowSkipHint(true);
+    }, 450);
+    const safetyTimer = window.setTimeout(() => {
+      setHuFreezeVignette(false);
+      setShowSkipHint(false);
       setReadyResultRound(roundNum);
-    }, 1050);
-    return () => window.clearTimeout(timer);
+    }, 3600);
+    return () => {
+      window.clearTimeout(hintTimer);
+      window.clearTimeout(safetyTimer);
+    };
   }, [gameState?.phase, gameState?.roundNumber]);
 
   if (!gameState) return null;
@@ -111,6 +130,18 @@ export function TableScreen({ controller }: TableScreenProps) {
     activeRules.baoExposedKongBeforeTing ? '包杠' : '不包杠'
   }`;
 
+  const reservedWallCount = getReservedWallCount(gameState.wallTailDrawnCount);
+  const playableWallCount = Math.max(0, gameState.wall.length - reservedWallCount);
+  const displayCircle =
+    isRoundEnded && gameState.roundResult
+      ? gameState.roundResult.circleNumber
+      : gameState.config.targetCircles !== null
+        ? Math.min(gameState.circleNumber, gameState.config.targetCircles)
+        : gameState.circleNumber;
+  const circleText = `第${displayCircle}圈${
+    gameState.config.targetCircles ? `/${gameState.config.targetCircles}` : ''
+  } · ${gameState.roundNumber}局`;
+
   const openProfile = (seat: SeatIndex) => {
     audioManager.playUiClick();
     setInspectProfileSeat(seat);
@@ -128,66 +159,164 @@ export function TableScreen({ controller }: TableScreenProps) {
       {/* 上层透明 Three.js 真 3D 麻将牌桌（透视与底图 1:1 标定对齐） */}
       <TableCanvas3D
         gameState={gameState}
+        speed={speed}
         selectedTileId={selectedTileId}
         isTingSelectMode={isTingSelectMode}
         tingCandidateKinds={tingCandidateKinds}
         cameraPreset={cameraPreset}
         shakeToken={shakeToken}
+        skipRevealToken={skipRevealToken}
+        dealContext={dealContext}
+        onDealComplete={completeDealing}
+        onRevealVignetteChange={setHuFreezeVignette}
+        onRevealWinSlam={() => audioManager.playTileDraw()}
+        onRevealComplete={() => {
+          setHuFreezeVignette(false);
+          setShowSkipHint(false);
+          setReadyResultRound(gameState.roundNumber);
+        }}
+        onSeatAnchorsUpdate={setSeatAnchors}
         onTileClick={handleHumanTileClick}
         onTileSwipeDiscard={handleHumanTileSwipe}
       />
+
+      {/* 胡牌第 1–2 拍暖茶暗角聚光层 */}
+      <div
+        className={`pointer-events-none fixed inset-0 z-20 transition-opacity duration-300 ${
+          huFreezeVignette ? 'opacity-100' : 'opacity-0'
+        }`}
+        style={{
+          background:
+            'radial-gradient(circle at 50% 48%, rgba(28, 19, 8, 0.04) 24%, rgba(28, 19, 8, 0.42) 72%, rgba(16, 10, 4, 0.62) 100%)',
+        }}
+      />
+
+      {/* 终局推牌演出期间：轻点任意处立即跳过直达结算 */}
+      {isRoundEnded && !isResultModalReady && (
+        <button
+          type="button"
+          aria-label="跳过亮牌动画"
+          onClick={() => {
+            setSkipRevealToken((n) => n + 1);
+            setHuFreezeVignette(false);
+            setShowSkipHint(false);
+            setReadyResultRound(gameState.roundNumber);
+          }}
+          className="fixed inset-0 z-30 bg-transparent cursor-pointer"
+        >
+          {showSkipHint && (
+            <span className="fixed bottom-4 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-[#20160b]/65 border border-[#e6c47a]/45 text-[11px] font-bold text-[#fef3c7] tracking-wide pointer-events-none">
+              轻点任意处跳过
+            </span>
+          )}
+        </button>
+      )}
 
       {/* 上层轻量 2D HUD 叠加层 */}
       <div className="pointer-events-none relative z-10 h-full w-full safe-table-pad flex flex-col justify-between">
         {/* 顶栏 */}
         <div className="relative flex items-start justify-between gap-2 px-1 sm:px-2 pt-0.5">
-          <div className="pointer-events-auto flex items-center gap-1.5 flex-wrap">
-            <OrnateCapsuleButton
-              icon="home"
-              className="px-2.5 py-1 text-[11px]"
-              onClick={() => {
-                if (isRoundEnded) {
-                  exitToLobby();
-                } else {
+          <div className="pointer-events-auto flex flex-col items-start gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <OrnateCapsuleButton
+                icon="home"
+                className="px-2.5 py-1 text-[11px]"
+                onClick={() => {
+                  if (isRoundEnded) {
+                    exitToLobby();
+                  } else {
+                    audioManager.playUiClick();
+                    setConfirmExit(true);
+                  }
+                }}
+              >
+                大厅
+              </OrnateCapsuleButton>
+              <OrnateCapsuleButton
+                icon="book"
+                className="px-2.5 py-1 text-[11px]"
+                onClick={() => {
                   audioManager.playUiClick();
-                  setConfirmExit(true);
-                }
+                  setShowRules(true);
+                }}
+              >
+                规则
+              </OrnateCapsuleButton>
+              <OrnateCapsuleButton
+                icon="gear"
+                className="px-2.5 py-1 text-[11px]"
+                onClick={() => {
+                  audioManager.playUiClick();
+                  setShowSettings(true);
+                }}
+              >
+                设置
+              </OrnateCapsuleButton>
+            </div>
+
+            {/* 方案 B：原中央「第X圈/局 · 余X张 · 留14」常驻左上角按钮下方，与右上房规对称 */}
+            <div
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-bold tabular-nums select-none"
+              style={{
+                background:
+                  'linear-gradient(180deg, #fffdf7 0%, #f7edd9 62%, #ebd9b8 100%)',
+                border: '1.5px solid #c29e5a',
+                boxShadow:
+                  '0 3px 10px rgba(72, 48, 16, 0.16), inset 0 0 0 1.5px rgba(255, 251, 240, 0.85)',
+                color: '#422b12',
               }}
             >
-              大厅
-            </OrnateCapsuleButton>
-            <OrnateCapsuleButton
-              icon="book"
-              className="px-2.5 py-1 text-[11px]"
-              onClick={() => {
-                audioManager.playUiClick();
-                setShowRules(true);
-              }}
-            >
-              规则
-            </OrnateCapsuleButton>
-            <OrnateCapsuleButton
-              icon="gear"
-              className="px-2.5 py-1 text-[11px]"
-              onClick={() => {
-                audioManager.playUiClick();
-                setShowSettings(true);
-              }}
-            >
-              设置
-            </OrnateCapsuleButton>
+              <span>{circleText}</span>
+              <span className="opacity-35">|</span>
+              <span>
+                余{' '}
+                <strong
+                  className={
+                    playableWallCount <= 10 ? 'text-rose-700' : 'text-[#166341]'
+                  }
+                >
+                  {playableWallCount}
+                </strong>{' '}
+                张
+              </span>
+              <span className="hidden sm:inline opacity-35">|</span>
+              <span className="hidden sm:inline text-[#6b5134]">
+                庄 {gameState.circleRotationProgress}/4
+              </span>
+              {dealContext && isDealing && (
+                <>
+                  <span className="opacity-35">|</span>
+                  <span className="text-rose-700">
+                    骰 {dealContext.d1}+{dealContext.d2}
+                  </span>
+                </>
+              )}
+            </div>
           </div>
 
           <div className="pointer-events-auto absolute left-1/2 -translate-x-1/2 top-0.5">
-            <PlayerSeat
-              player={p2}
-              isDealer={gameState.dealerSeat === 2}
-              isActiveTurn={activeSeat === 2}
-              floatingDelta={seatFloatingDeltas[2] ?? null}
-              compact
-              layout="vertical"
-              onClick={() => openProfile(2)}
-            />
+            <div className="[@media(max-height:500px)]:hidden">
+              <PlayerSeat
+                player={p2}
+                isDealer={gameState.dealerSeat === 2}
+                isActiveTurn={activeSeat === 2}
+                floatingDelta={seatFloatingDeltas[2] ?? null}
+                compact
+                layout="vertical"
+                onClick={() => openProfile(2)}
+              />
+            </div>
+            <div className="hidden [@media(max-height:500px)]:block">
+              <PlayerSeat
+                player={p2}
+                isDealer={gameState.dealerSeat === 2}
+                isActiveTurn={activeSeat === 2}
+                floatingDelta={seatFloatingDeltas[2] ?? null}
+                compact
+                layout="horizontal"
+                onClick={() => openProfile(2)}
+              />
+            </div>
           </div>
 
           <div className="pointer-events-auto flex flex-col items-end gap-1.5">
@@ -234,9 +363,9 @@ export function TableScreen({ controller }: TableScreenProps) {
           </div>
         </div>
 
-        {/* 中部左右两家雕花肖像徽章贴边 */}
-        <div className="flex items-center justify-between px-1 sm:px-2 my-auto">
-          <div className="pointer-events-auto">
+        {/* 中部左右两家雕花肖像徽章贴边（窄分屏上移避开对手牌列） */}
+        <div className="flex items-center justify-between px-1 sm:px-2 my-auto [@media(max-aspect-ratio:4/3)]:mt-6 [@media(max-aspect-ratio:4/3)]:mb-auto">
+          <div className="pointer-events-auto [@media(max-aspect-ratio:4/3)]:scale-[0.88] [@media(max-aspect-ratio:4/3)]:origin-top-left">
             <PlayerSeat
               player={p3}
               isDealer={gameState.dealerSeat === 3}
@@ -247,7 +376,7 @@ export function TableScreen({ controller }: TableScreenProps) {
               onClick={() => openProfile(3)}
             />
           </div>
-          <div className="pointer-events-auto">
+          <div className="pointer-events-auto [@media(max-aspect-ratio:4/3)]:scale-[0.88] [@media(max-aspect-ratio:4/3)]:origin-top-right">
             <PlayerSeat
               player={p1}
               isDealer={gameState.dealerSeat === 1}
@@ -262,7 +391,7 @@ export function TableScreen({ controller }: TableScreenProps) {
 
         {/* 底部悬浮区：听口提示 + 碰杠胡操作栏 + 左下角玩家信息 */}
         <div className="relative flex flex-col items-center pb-1">
-          <div className="pointer-events-auto flex flex-col items-center gap-1.5 mb-[clamp(76px,22dvh,128px)]">
+          <div className="pointer-events-auto flex flex-col items-center gap-1.5 mb-[clamp(86px,26.5dvh,235px)] [@media(max-height:500px)]:mb-[clamp(76px,21dvh,104px)]">
             {!isRoundEnded && selectedTingOption && (
               <TingTooltip
                 title={
@@ -275,36 +404,38 @@ export function TableScreen({ controller }: TableScreenProps) {
               />
             )}
 
-            <ActionBar
-              gameState={gameState}
-              humanLegalActions={humanLegalActions}
-              humanClaimOptions={humanClaimOptions}
-              isTingSelectMode={isTingSelectMode}
-              selectedTileId={selectedTileId}
-              hasSelectedTingOption={Boolean(selectedTingOption)}
-              onEnterTingMode={() => {
-                audioManager.playUiClick();
-                setIsTingSelectMode(true);
-                setSelectedTileId(null);
-              }}
-              onCancelTingMode={() => {
-                audioManager.playUiClick();
-                setIsTingSelectMode(false);
-                setSelectedTileId(null);
-              }}
-              onConfirmTing={confirmTingSelection}
-              onSelfDrawHu={() => executeHumanTurnAction({ type: 'self_draw_hu' })}
-              onConcealedKong={(kind) =>
-                executeHumanTurnAction({ type: 'concealed_kong', kind })
-              }
-              onAddedKong={(kind) =>
-                executeHumanTurnAction({ type: 'added_kong', kind })
-              }
-              onTingAutoPass={() =>
-                executeHumanTurnAction({ type: 'ting_auto_pass' })
-              }
-              onClaim={executeHumanClaim}
-            />
+            {!isDealing && (
+              <ActionBar
+                gameState={gameState}
+                humanLegalActions={humanLegalActions}
+                humanClaimOptions={humanClaimOptions}
+                isTingSelectMode={isTingSelectMode}
+                selectedTileId={selectedTileId}
+                hasSelectedTingOption={Boolean(selectedTingOption)}
+                onEnterTingMode={() => {
+                  audioManager.playUiClick();
+                  setIsTingSelectMode(true);
+                  setSelectedTileId(null);
+                }}
+                onCancelTingMode={() => {
+                  audioManager.playUiClick();
+                  setIsTingSelectMode(false);
+                  setSelectedTileId(null);
+                }}
+                onConfirmTing={confirmTingSelection}
+                onSelfDrawHu={() => executeHumanTurnAction({ type: 'self_draw_hu' })}
+                onConcealedKong={(kind) =>
+                  executeHumanTurnAction({ type: 'concealed_kong', kind })
+                }
+                onAddedKong={(kind) =>
+                  executeHumanTurnAction({ type: 'added_kong', kind })
+                }
+                onTingAutoPass={() =>
+                  executeHumanTurnAction({ type: 'ting_auto_pass' })
+                }
+                onClaim={executeHumanClaim}
+              />
+            )}
           </div>
 
           <div className="pointer-events-auto absolute left-0 sm:left-2 bottom-0.5 sm:bottom-1">
@@ -351,18 +482,19 @@ export function TableScreen({ controller }: TableScreenProps) {
         </div>
       </div>
 
-      {/* 终局查看牌桌复盘悬浮栏（置于右上空域，不遮挡任何一家摊牌） */}
+      {/* 终局查看牌桌复盘悬浮栏（置于右上空域，不遮挡任何一家摊牌或窄屏侧边头像） */}
       {isRoundEnded && inspectingTable && !showSummary && (
         <div
-          className="fixed z-30 flex items-center gap-2 tea-modal-panel px-2.5 py-1.5 rounded-full animate-modal-pop shadow-xl"
+          className="fixed z-30 flex items-center gap-1.5 tea-modal-panel px-1.5 py-1 rounded-full animate-modal-pop shadow-xl"
           style={{
-            top: 'calc(52px + env(safe-area-inset-top))',
+            top: 'calc(42px + env(safe-area-inset-top))',
             right: 'max(8px, env(safe-area-inset-right))',
           }}
         >
           <OrnatePlaqueButton
             variant="gold"
             compact
+            className="!h-8 !px-3.5"
             onClick={() => {
               audioManager.playUiClick();
               setInspectingTable(false);
@@ -374,6 +506,7 @@ export function TableScreen({ controller }: TableScreenProps) {
             <OrnatePlaqueButton
               variant="jade"
               compact
+              className="!h-8 !px-3.5"
               onClick={() => {
                 audioManager.playUiClick();
                 setInspectingTable(false);
@@ -386,6 +519,7 @@ export function TableScreen({ controller }: TableScreenProps) {
             <OrnatePlaqueButton
               variant="jade"
               compact
+              className="!h-8 !px-3.5"
               onClick={nextRound}
             >
               下一局
@@ -394,12 +528,12 @@ export function TableScreen({ controller }: TableScreenProps) {
         </div>
       )}
 
-      {/* 碰杠听胡书法大字 + 金光粒子特效层 */}
-      <EffectOverlay effect={latestEffect} />
+      {/* 碰杠听胡书法贴图 + 国风金箔/水墨/竹叶粒子特效层 */}
+      <EffectOverlay effect={latestEffect} seatAnchors={seatAnchors} />
 
-      {/* 轻量动作播报条 */}
+      {/* 轻量动作播报条（避开顶部居中「玉兰姐姐」牌匾） */}
       {actionToast && (
-        <div className="pointer-events-none fixed top-[60px] left-1/2 -translate-x-1/2 z-30 px-3.5 py-1 rounded-full bg-[#faf4e6]/95 border border-[#c5a46c] text-xs font-bold text-[#452c11] shadow-lg">
+        <div className="pointer-events-none fixed top-[106px] [@media(max-height:500px)]:top-[42px] left-1/2 -translate-x-1/2 z-30 px-3.5 [@media(max-height:500px)]:px-2.5 py-1 [@media(max-height:500px)]:py-0.5 rounded-full bg-[#faf4e6]/95 border border-[#c5a46c] text-xs [@media(max-height:500px)]:text-[10px] font-bold text-[#452c11] shadow-lg">
           {actionToast}
         </div>
       )}

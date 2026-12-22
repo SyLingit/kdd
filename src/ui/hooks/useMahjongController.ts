@@ -17,12 +17,14 @@ import type {
   GameState,
   LegalTurnActions,
   MatchRulesConfig,
+  PatternKey,
   SeatIndex,
   TileId,
   TileKind,
   TurnAction,
 } from '../../engine/index.ts';
 import type { CameraPreset } from '../../scene3d/MahjongScene3D.ts';
+import type { DealContext } from '../../scene3d/SceneAnimationDirector.ts';
 import {
   type AllSeatCareerStats,
   type MatchPreferences,
@@ -247,7 +249,11 @@ export function useMahjongController() {
   const [seatFloatingDeltas, setSeatFloatingDeltas] = useState<
     Record<number, FloatingScoreDelta | null>
   >({});
+  const [dealContext, setDealContext] = useState<DealContext | null>(null);
+  const [isDealing, setIsDealing] = useState(false);
 
+  const dealRoundSeqRef = useRef<number>(0);
+  const dealFallbackTimerRef = useRef<number | null>(null);
   const recordedRoundRef = useRef<number>(0);
   const recordedMatchDoneRef = useRef<boolean>(false);
   const toastTimerRef = useRef<number | null>(null);
@@ -269,10 +275,23 @@ export function useMahjongController() {
       kind: EffectKind,
       title: string,
       subtitle?: string,
-      shakeIntensity = 0
+      shakeIntensity = 0,
+      meta?: {
+        seat?: SeatIndex;
+        kongSubType?: 'exposed_kong' | 'concealed_kong' | 'added_kong';
+        patterns?: PatternKey[];
+      }
     ) => {
       const id = ++effectSeqRef.current;
-      setLatestEffect({ id, kind, title, subtitle });
+      setLatestEffect({
+        id,
+        kind,
+        title,
+        subtitle,
+        seat: meta?.seat,
+        kongSubType: meta?.kongSubType,
+        patterns: meta?.patterns,
+      });
       if (shakeIntensity > 0) {
         setShakeToken({ id, intensity: shakeIntensity });
       }
@@ -321,6 +340,44 @@ export function useMahjongController() {
     saveMatchPreferences(normalized);
   }, []);
 
+  const completeDealing = useCallback(() => {
+    if (dealFallbackTimerRef.current !== null) {
+      window.clearTimeout(dealFallbackTimerRef.current);
+      dealFallbackTimerRef.current = null;
+    }
+    setIsDealing(false);
+  }, []);
+
+  const launchRoundDeal = useCallback(
+    (dealerSeat: SeatIndex, skipAnimation: boolean) => {
+      const d1 = 1 + Math.floor(Math.random() * 6);
+      const d2 = 1 + Math.floor(Math.random() * 6);
+      const roundKey = ++dealRoundSeqRef.current;
+      setDealContext({
+        roundKey,
+        dealerSeat,
+        d1,
+        d2,
+        skipAnimation,
+      });
+      if (dealFallbackTimerRef.current !== null) {
+        window.clearTimeout(dealFallbackTimerRef.current);
+        dealFallbackTimerRef.current = null;
+      }
+      if (skipAnimation) {
+        setIsDealing(false);
+      } else {
+        setIsDealing(true);
+        // 防切后台卡死兜底
+        dealFallbackTimerRef.current = window.setTimeout(() => {
+          setIsDealing(false);
+          dealFallbackTimerRef.current = null;
+        }, 7500);
+      }
+    },
+    []
+  );
+
   const startMatch = useCallback(
     (
       targetCircles: 1 | 2 | 4 | null,
@@ -357,10 +414,11 @@ export function useMahjongController() {
       setIsTingSelectMode(false);
       setLatestEffect(null);
       setSeatFloatingDeltas({});
+      launchRoundDeal(fresh.dealerSeat, false);
       setGameState(fresh);
       showToast(`开局！${SEAT_PROFILES[fresh.dealerSeat].name} 坐庄`);
     },
-    [matchPrefs.rules, showToast]
+    [matchPrefs.rules, showToast, launchRoundDeal]
   );
 
   const resumeSavedMatch = useCallback(() => {
@@ -374,11 +432,12 @@ export function useMahjongController() {
     setIsTingSelectMode(false);
     setLatestEffect(null);
     setSeatFloatingDeltas({});
+    launchRoundDeal(snap.gameState.dealerSeat, true);
     setGameState(cloneState(snap.gameState));
     showToast(
       `继续第 ${snap.gameState.circleNumber} 圈 · 第 ${snap.gameState.roundNumber} 局`
     );
-  }, [savedMatch, showToast]);
+  }, [savedMatch, showToast, launchRoundDeal]);
 
   const exitToLobby = useCallback(() => {
     audioManager.playUiClick();
@@ -386,7 +445,13 @@ export function useMahjongController() {
       clearSavedMatch();
       setSavedMatch(null);
     }
+    if (dealFallbackTimerRef.current !== null) {
+      window.clearTimeout(dealFallbackTimerRef.current);
+      dealFallbackTimerRef.current = null;
+    }
     prevSnapshotRef.current = null;
+    setDealContext(null);
+    setIsDealing(false);
     setGameState(null);
     setSelectedTileId(null);
     setIsTingSelectMode(false);
@@ -403,11 +468,12 @@ export function useMahjongController() {
       if (!prev || prev.phase !== 'round_over') return prev;
       const next = cloneState(prev);
       startNextRound(next);
+      launchRoundDeal(next.dealerSeat, false);
       return next;
     });
     setSelectedTileId(null);
     setIsTingSelectMode(false);
-  }, []);
+  }, [launchRoundDeal]);
 
   // 监听状态跃迁统一触发音效、离线中文语音、粒子特效与积分跳字（避免 StrictMode 重复触发）
   useEffect(() => {
@@ -446,22 +512,12 @@ export function useMahjongController() {
 
       if (lastEv.type === 'kong') {
         handledActionAudio = true;
-        audioManager.playKong(
-          lastEv.subType as 'exposed_kong' | 'concealed_kong' | 'added_kong',
-          lastEv.actorSeat
-        );
-        const label =
-          lastEv.subType === 'concealed_kong'
-            ? '暗杠'
-            : lastEv.subType === 'added_kong'
-              ? '补杠'
-              : '明杠';
-        triggerEffect(
-          'kong',
-          label,
-          `${SEAT_PROFILES[lastEv.actorSeat].name} · ${getTileName(lastEv.tileKind)}`,
-          0
-        );
+        const kongSub = lastEv.subType as 'exposed_kong' | 'concealed_kong' | 'added_kong';
+        audioManager.playKong(kongSub, lastEv.actorSeat);
+        triggerEffect('kong', '杠', undefined, 0, {
+          seat: lastEv.actorSeat,
+          kongSubType: kongSub,
+        });
       } else if (lastEv.type === 'hu') {
         handledActionAudio = true;
         const roundDeltas = gameState.roundResult?.totalRoundDeltas ?? lastEv.deltas;
@@ -469,23 +525,19 @@ export function useMahjongController() {
         const isSelfDraw = lastEv.subType === 'self_draw';
         const isRobKong = Boolean(lastEv.isRobKong);
         audioManager.playHu(isSelfDraw, isRobKong, lastEv.actorSeat);
-        const title = isRobKong
-          ? '抢杠胡'
-          : isSelfDraw
-            ? '自摸'
-            : '胡了';
-        const kind: EffectKind = isRobKong
-          ? 'rob_kong'
-          : isSelfDraw
-            ? 'self_draw'
-            : 'hu';
-        const baoHint = lastEv.subType === 'discard_bao' ? '一包三 ' : '';
+        // 按拍板：特效主视觉移除「抢杠胡」与「一包三」，抢杠胡统一复用「胡」
+        const title = isSelfDraw ? '自摸' : '胡';
+        const kind: EffectKind = isSelfDraw ? 'self_draw' : 'hu';
         const actorNet = roundDeltas[lastEv.actorSeat];
         triggerEffect(
           kind,
           title,
-          `${SEAT_PROFILES[lastEv.actorSeat].name} · ${baoHint}${actorNet >= 0 ? '+' : ''}${actorNet}`,
-          1.7
+          `${SEAT_PROFILES[lastEv.actorSeat].name} · ${actorNet >= 0 ? '+' : ''}${actorNet}`,
+          1.2,
+          {
+            seat: lastEv.actorSeat,
+            patterns: gameState.roundResult?.winEvaluation?.patterns ?? [],
+          }
         );
       }
     }
@@ -508,12 +560,9 @@ export function useMahjongController() {
         if (pongCounts[s]! > prev.pongCounts[s]!) {
           handledActionAudio = true;
           audioManager.playPong(s as SeatIndex);
-          triggerEffect(
-            'pong',
-            '碰！',
-            `${SEAT_PROFILES[s as SeatIndex].name}`,
-            0
-          );
+          triggerEffect('pong', '碰', undefined, 0, {
+            seat: s as SeatIndex,
+          });
           break;
         }
       }
@@ -528,7 +577,9 @@ export function useMahjongController() {
       const d = gameState.lastDiscard;
       audioManager.playDiscard(d.kind, d.isTingDiscard, d.seat);
       if (d.isTingDiscard) {
-        triggerEffect('ting', '听', SEAT_PROFILES[d.seat].name, 0.95);
+        triggerEffect('ting', '听', SEAT_PROFILES[d.seat].name, 0.7, {
+          seat: d.seat,
+        });
       }
       return;
     }
@@ -691,9 +742,9 @@ export function useMahjongController() {
     setSavedMatch(snapshot);
   }, [gameState]);
 
-  // 自动驱动 AI 出牌、人类报听后自动摸打及 AI 响应
+  // 自动驱动 AI 出牌、人类报听后自动摸打及 AI 响应（发牌动画期间锁定暂停）
   useEffect(() => {
-    if (!gameState) return;
+    if (!gameState || isDealing) return;
     const delay = SPEED_DELAY_MS[speed];
     const tingDelay = TING_AUTO_DELAY_MS[speed];
 
@@ -849,10 +900,11 @@ export function useMahjongController() {
       );
       return () => window.clearTimeout(timer);
     }
-  }, [gameState, speed, showToast]);
+  }, [gameState, speed, showToast, isDealing]);
 
   const executeHumanTurnAction = useCallback(
     (action: TurnAction) => {
+      if (isDealing) return;
       setGameState((prev) => {
         if (!prev || prev.phase !== 'awaiting_turn_action' || prev.currentTurnSeat !== 0) {
           return prev;
@@ -873,11 +925,12 @@ export function useMahjongController() {
       setSelectedTileId(null);
       setIsTingSelectMode(false);
     },
-    [showToast]
+    [showToast, isDealing]
   );
 
   const executeHumanClaim = useCallback(
     (decision: ClaimDecision) => {
+      if (isDealing) return;
       if (decision.type === 'pass') {
         audioManager.playUiClick();
       }
@@ -898,11 +951,14 @@ export function useMahjongController() {
         return next;
       });
     },
-    [showToast]
+    [showToast, isDealing]
   );
 
   const humanLegalActions: LegalTurnActions | null =
-    gameState && gameState.phase === 'awaiting_turn_action' && gameState.currentTurnSeat === 0
+    !isDealing &&
+    gameState &&
+    gameState.phase === 'awaiting_turn_action' &&
+    gameState.currentTurnSeat === 0
       ? getLegalTurnActions(gameState, 0)
       : null;
 
@@ -915,7 +971,7 @@ export function useMahjongController() {
 
   const handleHumanTileClick = useCallback(
     (tileId: TileId) => {
-      if (!gameState || !humanLegalActions) return;
+      if (isDealing || !gameState || !humanLegalActions) return;
       const human = gameState.players[0];
       if (human.isTing) return;
 
@@ -943,12 +999,12 @@ export function useMahjongController() {
         setSelectedTileId(tileId);
       }
     },
-    [gameState, humanLegalActions, isTingSelectMode, selectedTileId, executeHumanTurnAction]
+    [gameState, humanLegalActions, isTingSelectMode, selectedTileId, executeHumanTurnAction, isDealing]
   );
 
   const handleHumanTileSwipe = useCallback(
     (tileId: TileId) => {
-      if (!gameState || !humanLegalActions) return;
+      if (isDealing || !gameState || !humanLegalActions) return;
       const human = gameState.players[0];
       if (human.isTing) return;
       const kind = tileKindOf(tileId);
@@ -965,7 +1021,7 @@ export function useMahjongController() {
 
       executeHumanTurnAction({ type: 'discard', tileId, declareTing: false });
     },
-    [gameState, humanLegalActions, isTingSelectMode, executeHumanTurnAction]
+    [gameState, humanLegalActions, isTingSelectMode, executeHumanTurnAction, isDealing]
   );
 
   const selectedTingOption = (() => {
@@ -1081,6 +1137,9 @@ export function useMahjongController() {
     latestEffect,
     shakeToken,
     seatFloatingDeltas,
+    dealContext,
+    isDealing,
+    completeDealing,
     careerStats,
     matchPrefs,
     saveMatchPrefs,

@@ -16,7 +16,7 @@ export default defineConfig({
         'icons/icon-512.png',
       ],
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,wav,mp3,woff2}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,jpg,webp,svg,wav,mp3,woff2}'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         clientsClaim: true,

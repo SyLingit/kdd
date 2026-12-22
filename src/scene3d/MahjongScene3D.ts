@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import {
-  getReservedWallCount,
   sortTileIds,
   tileKindOf,
 } from '../engine/tiles.ts';
@@ -12,6 +11,13 @@ import type {
   Wind,
 } from '../engine/types.ts';
 import {
+  type DealContext,
+  type DealingFrameSnapshot,
+  type PlaySpeedKey,
+  SceneAnimationDirector,
+  buildUnsortedDealKinds,
+} from './SceneAnimationDirector.ts';
+import {
   TILE_D,
   TILE_H,
   TILE_W,
@@ -19,6 +25,13 @@ import {
   disposeSharedTileResources,
 } from './tileGeometry.ts';
 import { drawCompassCanvas } from './tileTextures.ts';
+import {
+  WALL_RING_STACKS,
+  type DiceOpeningResult,
+  computeDiceOpening,
+  computeWallStackCounts,
+  getWallRingTransform,
+} from './wallRingMath.ts';
 
 export type CameraPreset = 'classic3d' | 'high3d';
 
@@ -51,9 +64,40 @@ interface FlyingDiscardAnim {
   duration: number;
 }
 
+interface RevealTileEntry {
+  seat: SeatIndex;
+  holder: THREE.Group;
+  innerMesh: THREE.Group;
+  standY: number;
+  flatY: number;
+  standZ: number;
+  flatZ: number;
+  standRotX: number;
+  flatRotX: number;
+  isWinTile: boolean;
+  isSelfDrawWin: boolean;
+  winRing: THREE.Mesh | null;
+}
+
+export type SeatScreenAnchors = Record<SeatIndex, { x: number; y: number }>;
+
+const SEAT_ANCHOR_WORLD: Record<SeatIndex, THREE.Vector3> = {
+  0: new THREE.Vector3(0, 0.9, 5.2),
+  1: new THREE.Vector3(5.1, 0.9, 0),
+  2: new THREE.Vector3(0, 0.9, -4.9),
+  3: new THREE.Vector3(-5.1, 0.9, 0),
+};
+
 export interface MahjongSceneCallbacks {
   onTileClick: (tileId: TileId) => void;
   onTileSwipeDiscard: (tileId: TileId) => void;
+  onDealComplete?: () => void;
+  onDealBatchSound?: () => void;
+  onDealSortSound?: () => void;
+  onRevealVignetteChange?: (active: boolean) => void;
+  onRevealWinSlam?: () => void;
+  onRevealComplete?: () => void;
+  onSeatAnchorsUpdate?: (anchors: SeatScreenAnchors) => void;
 }
 
 export class MahjongScene3D {
@@ -109,16 +153,39 @@ export class MahjongScene3D {
   private clock = new THREE.Clock();
   private disposed = false;
 
-  // 3D 动效追踪状态
-  private lastRoundNumber = 0;
-  private dealAnimStart = -10;
-  private lastSeenDrawnId: TileId | null = null;
-  private drawDropTileId: TileId | null = null;
-  private drawDropStart = -10;
+  // 3D 动效导演与脏检查签名
+  private director: SceneAnimationDirector;
+  private latestGameState: GameState | null = null;
+  private lastDealRoundKey = -1;
+  private currentOpening: DiceOpeningResult | null = null;
+  private prevHeadDrawn = 0;
+  private prevTailDrawn = 0;
+  private lastWallSig = '';
+  private lastRiversSig = '';
+  private lastOpponentsSig = '';
+  private lastHumanMeldsSig = '__dirty__';
+  private lastHumanHandLayoutSig = '';
+  private lastHandXMap = new Map<TileId, number>();
+  private lastDealingWallHead = -1;
+  private lastDealingOpponentsKey = '';
+  private lastDealingHumanKey = '';
   private lastSeenDiscardId: TileId | null = null;
+  private lastKnownDiscardPos: THREE.Vector3 | null = null;
+  private lastRevealRoundKey = -1;
+  private revealEntries: RevealTileEntry[] = [];
+  private activeWinRings: THREE.Mesh[] = [];
   private flyingDiscard: FlyingDiscardAnim | null = null;
   private shakeStart = -10;
   private shakeIntensity = 0;
+  private currentDealOptions: {
+    selectedTileId: TileId | null;
+    isTingSelectMode: boolean;
+    tingCandidateKinds: Set<TileKind>;
+  } = {
+    selectedTileId: null,
+    isTingSelectMode: false,
+    tingCandidateKinds: new Set<TileKind>(),
+  };
 
   constructor(container: HTMLElement, callbacks: MahjongSceneCallbacks) {
     this.container = container;
@@ -170,11 +237,47 @@ export class MahjongScene3D {
     this.setupLights();
     this.setupTableAndCompass();
 
+    this.director = new SceneAnimationDirector(this.maxAnisotropy, {
+      onDealBatchTake: () => {
+        this.callbacks.onDealBatchSound?.();
+      },
+      onDealSortStart: () => {
+        this.callbacks.onDealSortSound?.();
+      },
+      onDealComplete: () => {
+        this.lastWallSig = '';
+        this.lastOpponentsSig = '';
+        this.lastHumanMeldsSig = '__dirty__';
+        this.lastHumanHandLayoutSig = '';
+        if (this.latestGameState) {
+          this.syncCompass(this.latestGameState, null);
+          this.syncWall(this.latestGameState, null);
+          this.syncOpponents(this.latestGameState, null);
+          this.syncHumanMelds(this.latestGameState);
+          this.syncHumanHand(this.latestGameState, this.currentDealOptions, null);
+        }
+        this.callbacks.onDealComplete?.();
+      },
+      onRevealVignetteChange: (active) => {
+        this.callbacks.onRevealVignetteChange?.(active);
+      },
+      onRevealWinSlam: () => {
+        this.callbacks.onRevealWinSlam?.();
+      },
+      onRevealComplete: () => {
+        this.settleRevealPose();
+        this.callbacks.onRevealComplete?.();
+      },
+    });
+
     this.scene.add(this.wallGroup);
     this.scene.add(this.riversGroup);
     this.scene.add(this.opponentsGroup);
     this.scene.add(this.humanMeldsGroup);
     this.scene.add(this.humanHandGroup);
+    this.scene.add(this.director.diceGroup);
+    this.scene.add(this.director.flyingGroup);
+    this.scene.add(this.director.revealGroup);
 
     this.bindEvents();
     this.resize(container.clientWidth || 1280, container.clientHeight || 720);
@@ -216,17 +319,35 @@ export class MahjongScene3D {
   }
 
   private setupTableAndCompass(): void {
-    // 1. 透明接影层（仅在桌面范围内投射麻将牌立体接触阴影到底层高清实拍底图上）
+    const bowlRadius = 0.94;
+    const wellBottomY = -0.38;
+    const consoleTopY = 0.034;
+
+    const createRectWithCircleHole = (size: number, holeR: number): THREE.ShapeGeometry => {
+      const hs = size / 2;
+      const shape = new THREE.Shape();
+      shape.moveTo(-hs, -hs);
+      shape.lineTo(hs, -hs);
+      shape.lineTo(hs, hs);
+      shape.lineTo(-hs, hs);
+      shape.closePath();
+      const hole = new THREE.Path();
+      hole.absarc(0, 0, holeR, 0, Math.PI * 2, true);
+      shape.holes.push(hole);
+      return new THREE.ShapeGeometry(shape, 48);
+    };
+
+    // 1. 透明接影层（中央挖孔且 depthWrite=false，绝不遮挡下沉骰槽）
     const shadowCatcher = new THREE.Mesh(
-      new THREE.PlaneGeometry(18.6, 18.6),
-      new THREE.ShadowMaterial({ color: 0x041a10, opacity: 0.34 })
+      createRectWithCircleHole(18.6, bowlRadius),
+      new THREE.ShadowMaterial({ color: 0x041a10, opacity: 0.34, depthWrite: false })
     );
     shadowCatcher.rotation.x = -Math.PI / 2;
     shadowCatcher.position.y = 0.002;
     shadowCatcher.receiveShadow = true;
     this.scene.add(shadowCatcher);
 
-    // 2. 现实全自动麻将机嵌入式中央方盘（齐平融入绿绒桌面）
+    // 2. 现实全自动麻将机齐平嵌入式中央方盘（中央真实开孔）
     const goldMat = new THREE.MeshStandardMaterial({
       color: 0xd9b35e,
       roughness: 0.26,
@@ -238,19 +359,22 @@ export class MahjongScene3D {
       roughness: 0.45,
       metalness: 0.35,
     });
+
     const outerSeam = new THREE.Mesh(
-      new THREE.BoxGeometry(4.46, 0.02, 4.46),
+      createRectWithCircleHole(4.46, bowlRadius),
       seamMat
     );
-    outerSeam.position.y = 0.006;
+    outerSeam.rotation.x = -Math.PI / 2;
+    outerSeam.position.y = 0.014;
     outerSeam.receiveShadow = true;
     compassGroup.add(outerSeam);
 
     const goldBezel = new THREE.Mesh(
-      new THREE.BoxGeometry(4.32, 0.032, 4.32),
+      createRectWithCircleHole(4.32, bowlRadius),
       goldMat
     );
-    goldBezel.position.y = 0.015;
+    goldBezel.rotation.x = -Math.PI / 2;
+    goldBezel.position.y = 0.024;
     compassGroup.add(goldBezel);
 
     const compassFace = new THREE.Mesh(
@@ -259,12 +383,122 @@ export class MahjongScene3D {
         map: this.compassTexture,
         roughness: 0.28,
         metalness: 0.14,
+        transparent: true,
+        alphaTest: 0.02,
       })
     );
     compassFace.rotation.x = -Math.PI / 2;
-    compassFace.position.y = 0.034;
+    compassFace.position.y = consoleTopY;
     compassFace.receiveShadow = true;
     compassGroup.add(compassFace);
+
+    // 3. 真 3D 下沉式骰盅凹槽（从 y=-0.30 向上到齐平盘面 y=0.034）
+    const wellFloor = new THREE.Mesh(
+      new THREE.CircleGeometry(bowlRadius, 48),
+      new THREE.MeshStandardMaterial({
+        color: 0x0f2f24,
+        roughness: 0.88,
+        metalness: 0.06,
+      })
+    );
+    wellFloor.rotation.x = -Math.PI / 2;
+    wellFloor.position.y = wellBottomY;
+    wellFloor.receiveShadow = true;
+    compassGroup.add(wellFloor);
+
+    const wellWallHeight = consoleTopY - wellBottomY;
+    const wellWall = new THREE.Mesh(
+      new THREE.CylinderGeometry(bowlRadius, bowlRadius, wellWallHeight, 48, 1, true),
+      new THREE.MeshStandardMaterial({
+        color: 0x1a2823,
+        roughness: 0.48,
+        metalness: 0.35,
+        side: THREE.BackSide,
+      })
+    );
+    wellWall.position.y = (wellBottomY + consoleTopY) / 2;
+    wellWall.receiveShadow = true;
+    compassGroup.add(wellWall);
+
+    // 4. 齐平内嵌透明玻璃窗（紧贴盘面 y=0.038，彻底告别凸起感）
+    const glassTexCanvas = document.createElement('canvas');
+    glassTexCanvas.width = 512;
+    glassTexCanvas.height = 512;
+    const gctx = glassTexCanvas.getContext('2d')!;
+    gctx.clearRect(0, 0, 512, 512);
+
+    // 极通透微青平面玻璃光泽
+    const tint = gctx.createRadialGradient(200, 175, 24, 256, 256, 250);
+    tint.addColorStop(0, 'rgba(255, 255, 255, 0.20)');
+    tint.addColorStop(0.55, 'rgba(210, 242, 235, 0.05)');
+    tint.addColorStop(1, 'rgba(180, 225, 215, 0.12)');
+    gctx.fillStyle = tint;
+    gctx.beginPath();
+    gctx.arc(256, 256, 250, 0, Math.PI * 2);
+    gctx.fill();
+
+    // 柔和斜向玻璃高光带（通透不挡骰子）
+    gctx.save();
+    gctx.beginPath();
+    gctx.arc(256, 256, 248, 0, Math.PI * 2);
+    gctx.clip();
+    gctx.translate(256, 256);
+    gctx.rotate(-Math.PI / 5);
+    const sheen1 = gctx.createLinearGradient(0, -190, 0, -40);
+    sheen1.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    sheen1.addColorStop(0.45, 'rgba(255, 255, 255, 0.30)');
+    sheen1.addColorStop(0.6, 'rgba(255, 255, 255, 0.14)');
+    sheen1.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    gctx.fillStyle = sheen1;
+    gctx.fillRect(-300, -190, 600, 150);
+
+    const sheen2 = gctx.createLinearGradient(0, 75, 0, 125);
+    sheen2.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    sheen2.addColorStop(0.5, 'rgba(255, 255, 255, 0.14)');
+    sheen2.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    gctx.fillStyle = sheen2;
+    gctx.fillRect(-300, 75, 600, 50);
+    gctx.restore();
+
+    // 极细玻璃边缘折射亮圈
+    gctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    gctx.lineWidth = 4;
+    gctx.beginPath();
+    gctx.arc(256, 256, 247, 0, Math.PI * 2);
+    gctx.stroke();
+
+    const glassTex = new THREE.CanvasTexture(glassTexCanvas);
+    glassTex.colorSpace = THREE.SRGBColorSpace;
+    glassTex.anisotropy = this.maxAnisotropy;
+
+    const glassCap = new THREE.Mesh(
+      new THREE.CircleGeometry(bowlRadius, 48),
+      new THREE.MeshStandardMaterial({
+        map: glassTex,
+        transparent: true,
+        opacity: 0.72,
+        roughness: 0.05,
+        metalness: 0.18,
+        depthWrite: false,
+      })
+    );
+    glassCap.rotation.x = -Math.PI / 2;
+    glassCap.position.y = consoleTopY + 0.004;
+    glassCap.renderOrder = 5;
+    compassGroup.add(glassCap);
+
+    // 齐平极细香槟金压环
+    const bezelRing = new THREE.Mesh(
+      new THREE.RingGeometry(bowlRadius - 0.025, bowlRadius + 0.04, 48),
+      new THREE.MeshStandardMaterial({
+        color: 0xe3c278,
+        roughness: 0.24,
+        metalness: 0.85,
+      })
+    );
+    bezelRing.rotation.x = -Math.PI / 2;
+    bezelRing.position.y = consoleTopY + 0.006;
+    compassGroup.add(bezelRing);
 
     this.scene.add(compassGroup);
   }
@@ -306,6 +540,36 @@ export class MahjongScene3D {
     this.updateCameraFraming();
   }
 
+  public setPlaySpeed(speed: PlaySpeedKey): void {
+    this.director.setSpeed(speed);
+  }
+
+  public skipDealing(): void {
+    this.director.skipDealing();
+  }
+
+  public skipReveal(): void {
+    this.director.skipHuReveal();
+  }
+
+  private settleRevealPose(): void {
+    for (const r of this.revealEntries) {
+      r.holder.visible = true;
+      r.innerMesh.position.y = 0;
+      if (r.seat === 0) {
+        r.holder.position.y = r.flatY;
+        r.holder.position.z = r.flatZ;
+        r.holder.rotation.x = r.flatRotX;
+      } else {
+        r.holder.position.y = r.flatY;
+        r.innerMesh.rotation.x = r.flatRotX;
+      }
+      if (r.winRing) {
+        r.winRing.visible = true;
+      }
+    }
+  }
+
   public triggerCameraShake(intensity = 1): void {
     this.shakeStart = this.clock.elapsedTime;
     this.shakeIntensity = Math.min(2.2, Math.max(0.3, intensity));
@@ -317,6 +581,26 @@ export class MahjongScene3D {
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.updateCameraFraming();
+    if (this.latestGameState && !this.director.isDealing()) {
+      this.lastHumanMeldsSig = '__dirty__';
+      this.lastHumanHandLayoutSig = '__dirty__';
+      this.syncHumanMelds(this.latestGameState);
+      this.syncHumanHand(this.latestGameState, this.currentDealOptions, null);
+    }
+  }
+
+  private emitSeatAnchors(): void {
+    if (!this.callbacks.onSeatAnchorsUpdate) return;
+    this.camera.updateMatrixWorld();
+    const out = {} as SeatScreenAnchors;
+    for (const s of [0, 1, 2, 3] as SeatIndex[]) {
+      const p = SEAT_ANCHOR_WORLD[s].clone().project(this.camera);
+      out[s] = {
+        x: Math.min(0.88, Math.max(0.12, p.x * 0.5 + 0.5)),
+        y: Math.min(0.82, Math.max(0.16, -p.y * 0.5 + 0.5)),
+      };
+    }
+    this.callbacks.onSeatAnchorsUpdate(out);
   }
 
   /**
@@ -338,6 +622,9 @@ export class MahjongScene3D {
     this.camera.updateProjectionMatrix();
     this.baseCameraPos.copy(CALIBRATED_CAM_POS);
     this.baseCameraTarget.copy(CALIBRATED_CAM_TARGET);
+    this.camera.position.copy(this.baseCameraPos);
+    this.camera.lookAt(this.baseCameraTarget);
+    this.emitSeatAnchors();
   }
 
   public syncState(
@@ -346,29 +633,102 @@ export class MahjongScene3D {
       selectedTileId: TileId | null;
       isTingSelectMode: boolean;
       tingCandidateKinds: Set<TileKind>;
+      dealContext?: DealContext | null;
     }
   ): void {
+    this.latestGameState = gameState;
     this.selectedTileId = options.selectedTileId;
+    this.currentDealOptions = {
+      selectedTileId: options.selectedTileId,
+      isTingSelectMode: options.isTingSelectMode,
+      tingCandidateKinds: options.tingCandidateKinds,
+    };
     const now = this.clock.elapsedTime;
+    const dealCtx = options.dealContext ?? null;
 
-    const isNewRound = gameState.roundNumber !== this.lastRoundNumber;
-    if (isNewRound) {
-      this.lastRoundNumber = gameState.roundNumber;
-      this.dealAnimStart = now;
-      this.lastSeenDrawnId = gameState.players[0].drawnTileId;
-      this.drawDropTileId = null;
-      this.lastSeenDiscardId = null;
+    // 新开局或读档切换：初始化骰子开门与发牌导演
+    const isNewDealContext =
+      dealCtx !== null && dealCtx.roundKey !== this.lastDealRoundKey;
+    if (isNewDealContext && dealCtx) {
+      this.lastDealRoundKey = dealCtx.roundKey;
+      const opening = computeDiceOpening(dealCtx.dealerSeat, dealCtx.d1, dealCtx.d2);
+      this.currentOpening = opening;
+      this.prevHeadDrawn = gameState.wallHeadDrawnCount;
+      this.prevTailDrawn = gameState.wallTailDrawnCount;
+      this.lastSeenDiscardId = gameState.lastDiscard?.tileId ?? null;
+      this.lastKnownDiscardPos = null;
+      this.lastRevealRoundKey = -1;
+      this.revealEntries = [];
+      this.activeWinRings = [];
+      this.director.clearReveal();
       this.flyingDiscard = null;
-    } else {
-      const drawn = gameState.players[0].drawnTileId;
-      if (drawn !== null && drawn !== this.lastSeenDrawnId) {
-        this.lastSeenDrawnId = drawn;
-        this.drawDropTileId = drawn;
-        this.drawDropStart = now;
-      } else if (drawn === null) {
-        this.lastSeenDrawnId = null;
+      this.lastWallSig = '';
+      this.lastRiversSig = '';
+      this.lastOpponentsSig = '';
+      this.humanMeldsGroup.clear();
+      this.lastHumanMeldsSig = '__dirty__';
+      this.lastHumanHandLayoutSig = '';
+      this.lastDealingWallHead = -1;
+      this.lastDealingOpponentsKey = '';
+      this.lastDealingHumanKey = '';
+      this.lastHandXMap.clear();
+
+      if (dealCtx.skipAnimation) {
+        this.director.clearFlyingTiles();
+        this.director.settleDice(opening);
+      } else {
+        const unsortedKinds = buildUnsortedDealKinds(
+          gameState.players[0].hand,
+          gameState.players[0].drawnTileId,
+          gameState.roundNumber * 97 + dealCtx.d1 * 13 + dealCtx.d2 * 7
+        );
+        this.director.startDealing(opening, gameState, unsortedKinds, now);
+      }
+    } else if (!this.currentOpening) {
+      this.currentOpening = computeDiceOpening(gameState.dealerSeat, 2, 5);
+      this.director.settleDice(this.currentOpening);
+      this.prevHeadDrawn = gameState.wallHeadDrawnCount;
+      this.prevTailDrawn = gameState.wallTailDrawnCount;
+    }
+
+    // 发牌期间仅更新牌河/副露基础结构与罗盘，抓牌节奏由 animate() 中的导演快照驱动
+    if (this.director.isDealing()) {
+      this.syncRivers(gameState, null, now);
+      this.syncHumanMelds(gameState);
+      return;
+    }
+
+    // 日常回合：检测牌头摸牌 / 牌尾杠补，从真实 3D 牌墙位置飞入玩家手牌右侧
+    if (!isNewDealContext && this.currentOpening) {
+      const headDelta = gameState.wallHeadDrawnCount - this.prevHeadDrawn;
+      const tailDelta = gameState.wallTailDrawnCount - this.prevTailDrawn;
+      if (headDelta > 0 || tailDelta > 0) {
+        const isTail = tailDelta > 0;
+        const dealtOffset = Math.max(0, 136 - (gameState.initialWallLength || 83));
+        const prevWall = computeWallStackCounts(
+          dealtOffset + this.prevHeadDrawn,
+          this.prevTailDrawn,
+          this.currentOpening.headStartRingIdx
+        );
+        const src = isTail ? prevWall.nextTail : prevWall.nextHead;
+        const turnSeat = gameState.currentTurnSeat;
+        const drawnId = gameState.players[turnSeat]?.drawnTileId ?? null;
+        if (src) {
+          const targetPos = this.getSeatDrawnTargetPos(gameState, turnSeat);
+          const kind = drawnId !== null ? tileKindOf(drawnId) : 0;
+          this.director.spawnDrawFlight(
+            turnSeat,
+            src.ringIdx,
+            src.layer,
+            targetPos,
+            kind,
+            now
+          );
+        }
       }
     }
+    this.prevHeadDrawn = gameState.wallHeadDrawnCount;
+    this.prevTailDrawn = gameState.wallTailDrawnCount;
 
     const latestDiscard = gameState.lastDiscard;
     const animateNewDiscardId =
@@ -377,23 +737,248 @@ export class MahjongScene3D {
         : null;
     this.lastSeenDiscardId = latestDiscard?.tileId ?? null;
 
-    this.syncCompass(gameState);
-    this.syncWall(gameState);
+    const isRoundEnded =
+      gameState.phase === 'round_over' || gameState.phase === 'match_over';
+    if (!isRoundEnded) {
+      this.lastRevealRoundKey = -1;
+      this.revealEntries = [];
+      this.activeWinRings = [];
+      if (this.director.isRevealing()) {
+        this.director.clearReveal();
+      }
+    }
+
+    this.syncCompass(gameState, null);
+    this.syncWall(gameState, null);
     this.syncRivers(gameState, animateNewDiscardId, now);
-    this.syncOpponents(gameState);
+    this.syncOpponents(gameState, null);
     this.syncHumanMelds(gameState);
-    this.syncHumanHand(gameState, options);
+    this.syncHumanHand(gameState, options, null);
+
+    // 进入终局且本局尚未播过演出时，启动 4 拍定格与推牌亮牌（回到牌桌绝不重播）
+    if (isRoundEnded && gameState.roundNumber !== this.lastRevealRoundKey) {
+      this.lastRevealRoundKey = gameState.roundNumber;
+      const rr = gameState.roundResult;
+      if (rr) {
+        const isHu = rr.outcome === 'hu' && rr.winnerSeat !== null;
+        const winSeat = rr.winnerSeat;
+        const winEntry =
+          isHu && winSeat !== null
+            ? this.revealEntries.find((e) => e.seat === winSeat && e.isWinTile)
+            : undefined;
+        let targetPos: THREE.Vector3 | null = null;
+        let targetRotY = 0;
+        let targetScale = 0.92;
+        if (winEntry) {
+          targetPos = winEntry.holder.position.clone();
+          targetPos.y = winEntry.flatY;
+          if (winEntry.seat === 0) {
+            targetPos.z = winEntry.flatZ;
+            targetRotY = 0;
+            targetScale = winEntry.innerMesh.scale.x;
+          } else {
+            targetRotY = winEntry.holder.rotation.y;
+            targetScale = 0.92;
+          }
+        }
+        const startPos =
+          isHu && !rr.isSelfDraw && this.lastKnownDiscardPos
+            ? this.lastKnownDiscardPos.clone()
+            : isHu && !rr.isSelfDraw
+              ? new THREE.Vector3(0, 0.28, 0)
+              : null;
+
+        this.director.startHuReveal(
+          {
+            outcome: rr.outcome,
+            winnerSeat: rr.winnerSeat,
+            dealerSeat: gameState.dealerSeat,
+            isSelfDraw: rr.isSelfDraw,
+          },
+          {
+            startPos,
+            targetPos,
+            winTileKind: rr.winTile,
+            targetRotY,
+            targetScale,
+          },
+          now
+        );
+      }
+    }
   }
 
-  private syncCompass(state: GameState): void {
+  private getVisibleHalfXAt(z: number, y: number): number {
+    const aspect = this.camera.aspect || TABLE_BG_ASPECT;
+    const f = CALIBRATED_CAM_TARGET.clone().sub(CALIBRATED_CAM_POS).normalize();
+    const vx = -CALIBRATED_CAM_POS.x;
+    const vy = y - CALIBRATED_CAM_POS.y;
+    const vz = z - CALIBRATED_CAM_POS.z;
+    const cz = vx * f.x + vy * f.y + vz * f.z;
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    return cz * tanHalf * aspect;
+  }
+
+  private computeHumanRowLayout(
+    p0: GameState['players'][0],
+    handCount: number,
+    hasDrawnGap: boolean
+  ): {
+    handScale: number;
+    meldScale: number;
+    meldStartX: number;
+    handStartX: number;
+    handStep: number;
+    drawnGap: number;
+    meldTileStep: number;
+    meldGroupGap: number;
+    rowZ: number;
+  } {
+    const baseHandScale = 1.2;
+    const baseMeldScale = 0.88;
+    const meldTileGap = 0.02;
+    const baseMeldGroupGap = 0.24;
+    const sectionGap = p0.melds.length > 0 ? 0.44 : 0;
+    const handTileGap = 0.03;
+    const baseDrawnGap = hasDrawnGap ? 0.38 : 0;
+    const rowZ = 7.85;
+
+    let rawMeldsW = 0;
+    p0.melds.forEach((meld, idx) => {
+      const mCount = meld.type === 'pong' ? 3 : 4;
+      rawMeldsW += mCount * (TILE_W * baseMeldScale) + (mCount - 1) * meldTileGap;
+      if (idx > 0) rawMeldsW += baseMeldGroupGap;
+    });
+
+    const rawHandW =
+      handCount > 0
+        ? handCount * (TILE_W * baseHandScale) +
+          Math.max(0, handCount - 1) * handTileGap +
+          baseDrawnGap
+        : 0;
+    const rawTotal = rawMeldsW + sectionGap + rawHandW;
+
+    const visHalfX = this.getVisibleHalfXAt(rowZ, 0.74);
+    const maxAllowed = Math.min(16.2, visHalfX * 2 * 0.92);
+    const shrink = rawTotal > 0 ? Math.min(1, maxAllowed / rawTotal) : 1;
+
+    const handScale = baseHandScale * shrink;
+    const meldScale = baseMeldScale * shrink;
+    const meldStartX = -(rawTotal * shrink) / 2;
+    const handStartX =
+      meldStartX + (rawMeldsW + sectionGap) * shrink + (TILE_W * handScale) / 2;
+
+    return {
+      handScale,
+      meldScale,
+      meldStartX,
+      handStartX,
+      handStep: (TILE_W * baseHandScale + handTileGap) * shrink,
+      drawnGap: baseDrawnGap * shrink,
+      meldTileStep: (TILE_W * baseMeldScale + meldTileGap) * shrink,
+      meldGroupGap: baseMeldGroupGap * shrink,
+      rowZ,
+    };
+  }
+
+  private computeOpponentRowLayout(
+    handCount: number,
+    melds: GameState['players'][0]['melds'],
+    hasExtra: boolean,
+    isRevealed: boolean
+  ): {
+    handScale: number;
+    meldScale: number;
+    handStartAlong: number;
+    handStep: number;
+    extraGap: number;
+    meldStartAlong: number;
+    meldTileStep: number;
+    meldGroupGap: number;
+  } {
+    const baseHandScale = isRevealed ? 0.92 : 0.88;
+    const baseMeldScale = 0.8;
+    const handTileGap = 0.03;
+    const baseExtraGap = hasExtra ? 0.28 : 0;
+    const sectionGap = melds.length > 0 ? 0.42 : 0;
+    const meldTileGap = 0.02;
+    const baseMeldGroupGap = 0.18;
+
+    const rawHandW =
+      handCount > 0
+        ? handCount * (TILE_W * baseHandScale) +
+          Math.max(0, handCount - 1) * handTileGap +
+          baseExtraGap
+        : 0;
+    let rawMeldsW = 0;
+    melds.forEach((meld, idx) => {
+      const mCount = meld.type === 'pong' ? 3 : 4;
+      rawMeldsW += mCount * (TILE_W * baseMeldScale) + (mCount - 1) * meldTileGap;
+      if (idx > 0) rawMeldsW += baseMeldGroupGap;
+    });
+
+    const rawTotal = rawHandW + sectionGap + rawMeldsW;
+    const shrink = rawTotal > 0 ? Math.min(1, 15.2 / rawTotal) : 1;
+    const handScale = baseHandScale * shrink;
+    const meldScale = baseMeldScale * shrink;
+    const leftEdge = -(rawTotal * shrink) / 2;
+
+    return {
+      handScale,
+      meldScale,
+      handStartAlong: leftEdge + (TILE_W * handScale) / 2,
+      handStep: (TILE_W * baseHandScale + handTileGap) * shrink,
+      extraGap: baseExtraGap * shrink,
+      meldStartAlong: leftEdge + (rawHandW + sectionGap) * shrink,
+      meldTileStep: (TILE_W * baseMeldScale + meldTileGap) * shrink,
+      meldGroupGap: baseMeldGroupGap * shrink,
+    };
+  }
+
+  private getSeatDrawnTargetPos(
+    state: GameState,
+    seat: SeatIndex
+  ): THREE.Vector3 {
+    if (seat === 0) {
+      const p0 = state.players[0];
+      const count = p0.hand.length;
+      const layout = this.computeHumanRowLayout(p0, count, count > 0);
+      const x =
+        layout.handStartX +
+        Math.max(0, count - 1) * layout.handStep +
+        layout.drawnGap;
+      return new THREE.Vector3(x, 0.74, layout.rowZ);
+    }
+    const p = state.players[seat]!;
+    const count = p.hand.length;
+    const layout = this.computeOpponentRowLayout(count, p.melds, true, false);
+    const along =
+      layout.handStartAlong +
+      Math.max(0, count - 1) * layout.handStep +
+      layout.extraGap;
+    const y = (TILE_H * layout.handScale) / 2;
+    const dist = 7.75;
+    if (seat === 2) return new THREE.Vector3(-along, y, -dist);
+    if (seat === 1) return new THREE.Vector3(dist, y, -along);
+    return new THREE.Vector3(-dist, y, along);
+  }
+
+  private syncCompass(
+    state: GameState,
+    overrideActiveSeat: SeatIndex | null
+  ): void {
     const activeSeat: SeatIndex | null =
-      state.phase === 'awaiting_turn_action'
-        ? state.currentTurnSeat
-        : state.phase === 'awaiting_claim' && state.pendingClaim
-          ? state.pendingClaim.discarderSeat
-          : state.phase === 'awaiting_rob_kong' && state.pendingRobKong
-            ? state.pendingRobKong.kongSeat
-            : null;
+      overrideActiveSeat !== null
+        ? overrideActiveSeat
+        : this.director.isDealing()
+          ? null
+          : state.phase === 'awaiting_turn_action'
+            ? state.currentTurnSeat
+            : state.phase === 'awaiting_claim' && state.pendingClaim
+              ? state.pendingClaim.discarderSeat
+              : state.phase === 'awaiting_rob_kong' && state.pendingRobKong
+                ? state.pendingRobKong.kongSeat
+                : null;
 
     const winds: [Wind, Wind, Wind, Wind] = [
       state.players[0].wind,
@@ -402,7 +987,7 @@ export class MahjongScene3D {
       state.players[3].wind,
     ];
 
-    const sig = `${state.circleNumber}:${state.config.targetCircles}:${state.roundNumber}:${state.circleRotationProgress}:${state.wall.length}:${state.wallTailDrawnCount}:${activeSeat}:${winds.join(',')}`;
+    const sig = `${activeSeat}:${winds.join(',')}`;
     if (sig === this.lastCompassSignature) return;
     this.lastCompassSignature = sig;
 
@@ -419,74 +1004,43 @@ export class MahjongScene3D {
     this.compassTexture.needsUpdate = true;
   }
 
-  private syncWall(state: GameState): void {
+  private syncWall(
+    state: GameState,
+    dealHeadTakenOverride: number | null
+  ): void {
+    const opening =
+      this.currentOpening ?? computeDiceOpening(state.dealerSeat, 2, 5);
+    const dealtOffset = Math.max(0, 136 - (state.initialWallLength || 83));
+    const headTaken =
+      dealHeadTakenOverride !== null
+        ? dealHeadTakenOverride
+        : dealtOffset + state.wallHeadDrawnCount;
+    const tailTaken =
+      dealHeadTakenOverride !== null ? 0 : state.wallTailDrawnCount;
+
+    const sig = `${opening.headStartRingIdx}:${headTaken}:${tailTaken}`;
+    if (sig === this.lastWallSig) return;
+    this.lastWallSig = sig;
+
     this.wallGroup.clear();
-    const wallLength = state.wall.length;
-    if (wallLength <= 0) return;
-
-    const headDrawn = state.wallHeadDrawnCount;
-    const tailDrawn = state.wallTailDrawnCount;
-    const initialLen =
-      state.initialWallLength > 0
-        ? state.initialWallLength
-        : wallLength + headDrawn + tailDrawn;
-
-    const totalStacks = Math.min(68, Math.ceil(initialLen / 2));
-    // 每墩剩余张数数组：牌头与牌尾均遵循「先摸上层、再摸下层」，绝不悬空
-    const stackCounts = new Array<number>(totalStacks).fill(2);
-    if (totalStacks > 0 && initialLen % 2 === 1) {
-      stackCounts[totalStacks - 1] = 1;
-    }
-
-    // 1. 牌头摸牌扣减（从最高墩向低墩逐张扣减）
-    let remHead = headDrawn;
-    for (let sIdx = totalStacks - 1; sIdx >= 0 && remHead > 0; sIdx--) {
-      const take = Math.min(stackCounts[sIdx]!, remHead);
-      stackCounts[sIdx]! -= take;
-      remHead -= take;
-    }
-
-    // 2. 牌尾杠补扣减（从最低墩向高墩逐张扣减）
-    let remTail = tailDrawn;
-    for (let sIdx = 0; sIdx < totalStacks && remTail > 0; sIdx++) {
-      const take = Math.min(stackCounts[sIdx]!, remTail);
-      stackCounts[sIdx]! -= take;
-      remTail -= take;
-    }
-
-    // 实体麻将“留七整墩”保留区域：
-    // 尾部已完全杠空 Math.floor(tailDrawn/2) 墩；若有残张(tailDrawn%2===1)则该残张不算墩，再向牌头多留满 7 个整墩
-    const reservedCutoffStack =
-      Math.floor(tailDrawn / 2) + (tailDrawn % 2) + 7;
+    const { counts } = computeWallStackCounts(
+      headTaken,
+      tailTaken,
+      opening.headStartRingIdx
+    );
 
     const wallScale = 0.56;
-    const step = TILE_W * wallScale + 0.02;
-    const radius = 6.28;
-
-    const sides = [
-      { basePos: (idx: number) => [-(idx - 8) * step, -radius], rotY: Math.PI },
-      { basePos: (idx: number) => [-radius, (idx - 8) * step], rotY: -Math.PI / 2 },
-      { basePos: (idx: number) => [(idx - 8) * step, radius], rotY: 0 },
-      { basePos: (idx: number) => [radius, -(idx - 8) * step], rotY: Math.PI / 2 },
-    ];
-
-    // 仅作为辅助校验：确保保留牌数公式一致
-    void getReservedWallCount(tailDrawn);
-
-    for (let sIdx = 0; sIdx < totalStacks; sIdx++) {
-      const count = stackCounts[sIdx]!;
+    for (let ringIdx = 0; ringIdx < WALL_RING_STACKS; ringIdx++) {
+      const count = counts[ringIdx]!;
       if (count <= 0) continue;
 
-      const side = sides[Math.floor(sIdx / 17) % 4]!;
-      const posInSide = sIdx % 17;
-      const [x, z] = side.basePos(posInSide);
-      const isReserved = sIdx < reservedCutoffStack;
+      const tf = getWallRingTransform(ringIdx, wallScale);
 
       for (let layer = 0; layer < count; layer++) {
         const mesh = createTileMesh(0, {
           showFace: false,
           isTingSeal: false,
-          dimmed: isReserved,
+          dimmed: false,
           anisotropy: this.maxAnisotropy,
           castShadow: layer === count - 1,
         });
@@ -495,11 +1049,11 @@ export class MahjongScene3D {
 
         const holder = new THREE.Group();
         holder.position.set(
-          x!,
+          tf.x,
           TILE_D * wallScale * (0.5 + layer),
-          z!
+          tf.z
         );
-        holder.rotation.y = side.rotY;
+        holder.rotation.y = tf.rotY;
         holder.add(mesh);
         this.wallGroup.add(holder);
       }
@@ -511,6 +1065,19 @@ export class MahjongScene3D {
     animateNewDiscardId: TileId | null,
     now: number
   ): void {
+    const riverSig = state.players
+      .map((p) =>
+        p.discards
+          .filter((d) => !d.claimed)
+          .map((d) => `${d.tileId}${d.isTingDiscard ? 't' : ''}`)
+          .join(',')
+      )
+      .join('|') + `#${state.lastDiscard?.tileId ?? -1}`;
+    if (riverSig === this.lastRiversSig && animateNewDiscardId === null) {
+      return;
+    }
+    this.lastRiversSig = riverSig;
+
     this.riversGroup.clear();
     this.lastDiscardTargetPos = null;
     this.flyingDiscard = null;
@@ -532,8 +1099,9 @@ export class MahjongScene3D {
       const discards = state.players[s]!.discards.filter((d) => !d.claimed);
       for (let i = 0; i < discards.length; i++) {
         const rec = discards[i]!;
-        const col = i % perRow;
-        const row = Math.floor(i / perRow);
+        // 超过 18 张（第 3 排）后沿第 3 排向右延展，不另起第 4 排避免穿透牌墙
+        const row = Math.min(2, Math.floor(i / perRow));
+        const col = row < 2 ? i % perRow : i - 2 * perRow;
         const offsetAlong = (col - (perRow - 1) / 2) * stepX;
         const distFromCenter = 3.04 + row * stepZ;
 
@@ -586,6 +1154,7 @@ export class MahjongScene3D {
             rec.tileId === animateNewDiscardId && this.flyingDiscard
               ? this.flyingDiscard.targetPos.clone()
               : holder.position.clone();
+          this.lastKnownDiscardPos = this.lastDiscardTargetPos.clone();
         }
       }
     }
@@ -602,16 +1171,33 @@ export class MahjongScene3D {
     }
   }
 
-  private syncOpponents(state: GameState): void {
-    this.opponentsGroup.clear();
-
+  private syncOpponents(
+    state: GameState,
+    dealSettledCounts: [number, number, number, number] | null
+  ): void {
     const isRevealed =
-      state.phase === 'round_over' || state.phase === 'match_over';
-    const roundRes = state.roundResult;
+      dealSettledCounts === null &&
+      (state.phase === 'round_over' || state.phase === 'match_over');
+    const sig =
+      dealSettledCounts !== null
+        ? `deal:${dealSettledCounts[1]},${dealSettledCounts[2]},${dealSettledCounts[3]}`
+        : `${isRevealed ? 'rev' : 'hid'}:${state.roundResult?.winnerSeat ?? -1}:` +
+          ([1, 2, 3] as const)
+            .map((s) => {
+              const p = state.players[s]!;
+              return `${p.hand.length}:${p.drawnTileId ?? -1}:${p.melds.map((m) => `${m.type}${m.kind}`).join(',')}`;
+            })
+            .join('|');
+    if (sig === this.lastOpponentsSig) return;
+    this.lastOpponentsSig = sig;
 
-    const handScale = isRevealed ? 0.92 : 0.88;
-    const meldScale = 0.80;
-    const step = TILE_W * handScale + 0.03;
+    this.opponentsGroup.clear();
+    this.revealEntries = this.revealEntries.filter((e) => e.seat === 0);
+    this.activeWinRings = this.activeWinRings.filter((r) =>
+      this.humanHandGroup.children.includes(r)
+    );
+
+    const roundRes = state.roundResult;
 
     const placeSeatTransform = (
       seat: 1 | 2 | 3,
@@ -656,8 +1242,11 @@ export class MahjongScene3D {
           });
         }
       } else {
-        const count = p.hand.length;
-        const drawnPresent = p.drawnTileId !== null && count > 0;
+        const count =
+          dealSettledCounts !== null
+            ? Math.min(p.hand.length, dealSettledCounts[s]!)
+            : p.hand.length;
+        const drawnPresent = p.drawnTileId !== null && count === p.hand.length && count > 0;
         for (let i = 0; i < count; i++) {
           items.push({
             kind: 0,
@@ -668,28 +1257,32 @@ export class MahjongScene3D {
       }
 
       const hasExtra = items.some((it) => it.isExtra);
-      const totalHandWidth =
-        Math.max(0, items.length - 1) * step + (hasExtra ? 0.28 : 0);
-      const meldShift =
-        p.melds.length > 0 ? -Math.min(3.5, p.melds.length * 1.15) : 0;
-      const startAlong = -totalHandWidth / 2 + meldShift;
+      const oppLayout = this.computeOpponentRowLayout(
+        items.length,
+        p.melds,
+        hasExtra,
+        isRevealed
+      );
 
       for (let i = 0; i < items.length; i++) {
         const it = items[i]!;
-        const along = startAlong + i * step + (it.isExtra ? 0.28 : 0);
+        const along =
+          oppLayout.handStartAlong +
+          i * oppLayout.handStep +
+          (it.isExtra ? oppLayout.extraGap : 0);
 
         const mesh = createTileMesh(it.kind, {
           showFace: isRevealed,
           anisotropy: this.maxAnisotropy,
         });
-        mesh.scale.setScalar(handScale);
+        mesh.scale.setScalar(oppLayout.handScale);
         if (isRevealed) {
           mesh.rotation.x = -Math.PI / 2;
         }
 
         const y = isRevealed
-          ? TILE_D * handScale * 0.5 + (it.isWin ? 0.08 : 0)
-          : (TILE_H * handScale) / 2;
+          ? TILE_D * oppLayout.handScale * 0.5 + (it.isWin ? 0.08 : 0)
+          : (TILE_H * oppLayout.handScale) / 2;
         const tf = placeSeatTransform(s, along, y, 7.75);
 
         const holder = new THREE.Group();
@@ -697,18 +1290,40 @@ export class MahjongScene3D {
         holder.rotation.y = tf.rotY;
         holder.add(mesh);
 
+        let winRingMesh: THREE.Mesh | null = null;
         if (it.isWin) {
           const ring = new THREE.Mesh(this.winRingGeo, this.winRingMat);
           ring.rotation.x = -Math.PI / 2;
           ring.position.y = -tf.y + 0.03;
           holder.add(ring);
+          winRingMesh = ring;
+          this.activeWinRings.push(ring);
+        }
+
+        if (isRevealed) {
+          const standY = (TILE_H * oppLayout.handScale) / 2;
+          const flatY = TILE_D * oppLayout.handScale * 0.5 + (it.isWin ? 0.08 : 0);
+          this.revealEntries.push({
+            seat: s,
+            holder,
+            innerMesh: mesh,
+            standY,
+            flatY,
+            standZ: tf.z,
+            flatZ: tf.z,
+            standRotX: 0,
+            flatRotX: -Math.PI / 2,
+            isWinTile: it.isWin,
+            isSelfDrawWin: Boolean(it.isWin && roundRes?.isSelfDraw),
+            winRing: winRingMesh,
+          });
         }
 
         this.opponentsGroup.add(holder);
       }
 
-      // 对手副露：紧接手牌右侧平铺
-      let meldCursor = startAlong + totalHandWidth + 0.72;
+      // 对手副露：紧接手牌右侧整体动态居中平铺（极端 4 杠也不出木框）
+      let meldCursor = oppLayout.meldStartAlong;
       for (const meld of p.melds) {
         const mCount = meld.type === 'pong' ? 3 : 4;
         for (let m = 0; m < mCount; m++) {
@@ -719,11 +1334,14 @@ export class MahjongScene3D {
             isTingSeal: false,
             anisotropy: this.maxAnisotropy,
           });
-          tileMesh.scale.setScalar(meldScale);
+          tileMesh.scale.setScalar(oppLayout.meldScale);
           tileMesh.rotation.x = faceDown ? Math.PI / 2 : -Math.PI / 2;
 
-          const y = TILE_D * meldScale * 0.5;
-          const pos = meldCursor + m * (TILE_W * meldScale + 0.02);
+          const y = TILE_D * oppLayout.meldScale * 0.5;
+          const pos =
+            meldCursor +
+            (TILE_W * oppLayout.meldScale) / 2 +
+            m * oppLayout.meldTileStep;
           const tf = placeSeatTransform(s, pos, y, 7.75);
 
           const holder = new THREE.Group();
@@ -732,20 +1350,41 @@ export class MahjongScene3D {
           holder.add(tileMesh);
           this.opponentsGroup.add(holder);
         }
-        meldCursor += mCount * (TILE_W * meldScale + 0.02) + 0.2;
+        meldCursor +=
+          (mCount - 1) * oppLayout.meldTileStep +
+          TILE_W * oppLayout.meldScale +
+          oppLayout.meldGroupGap;
       }
     }
   }
 
   private syncHumanMelds(state: GameState): void {
-    this.humanMeldsGroup.clear();
     const p0 = state.players[0];
+    const aspectKey = Math.round((this.camera.aspect || TABLE_BG_ASPECT) * 100);
+    const isRevealed =
+      state.phase === 'round_over' || state.phase === 'match_over';
+    const isHumanWinner =
+      isRevealed && state.roundResult?.winnerSeat === 0;
+    const hasExtraWinTile = Boolean(
+      isHumanWinner &&
+        state.roundResult &&
+        !state.roundResult.isSelfDraw &&
+        state.roundResult.winTile !== null &&
+        p0.drawnTileId === null
+    );
+    const handCount = p0.hand.length + (hasExtraWinTile ? 1 : 0);
+    const hasDrawnGap = p0.drawnTileId !== null || hasExtraWinTile;
+
+    const sig = `${aspectKey}:${handCount}:${hasDrawnGap ? 1 : 0}:${p0.melds.map((m) => `${m.type}${m.kind}`).join(',')}`;
+    if (sig === this.lastHumanMeldsSig) return;
+    this.lastHumanMeldsSig = sig;
+
+    this.humanMeldsGroup.clear();
     if (p0.melds.length === 0) return;
 
-    const meldScale = 0.86;
-    let cursorX = -8.45;
-    const z = 6.82;
-    const y = TILE_D * meldScale * 0.5;
+    const layout = this.computeHumanRowLayout(p0, handCount, hasDrawnGap);
+    let cursorX = layout.meldStartX;
+    const y = TILE_D * layout.meldScale * 0.5;
 
     for (const meld of p0.melds) {
       const mCount = meld.type === 'pong' ? 3 : 4;
@@ -756,12 +1395,19 @@ export class MahjongScene3D {
           showFace: !faceDown,
           anisotropy: this.maxAnisotropy,
         });
-        mesh.scale.setScalar(meldScale);
+        mesh.scale.setScalar(layout.meldScale);
         mesh.rotation.x = faceDown ? Math.PI / 2 : -Math.PI / 2;
-        mesh.position.set(cursorX + i * (TILE_W * meldScale + 0.02), y, z);
+        mesh.position.set(
+          cursorX + (TILE_W * layout.meldScale) / 2 + i * layout.meldTileStep,
+          y,
+          layout.rowZ
+        );
         this.humanMeldsGroup.add(mesh);
       }
-      cursorX += mCount * (TILE_W * meldScale + 0.02) + 0.25;
+      cursorX +=
+        (mCount - 1) * layout.meldTileStep +
+        TILE_W * layout.meldScale +
+        layout.meldGroupGap;
     }
   }
 
@@ -771,68 +1417,146 @@ export class MahjongScene3D {
       selectedTileId: TileId | null;
       isTingSelectMode: boolean;
       tingCandidateKinds: Set<TileKind>;
-    }
+    },
+    dealSnap: DealingFrameSnapshot | null
   ): void {
-    this.humanHandGroup.clear();
-    this.handEntries = [];
-    this.hitMeshes = [];
-
     const p0 = state.players[0];
     const isRevealed =
-      state.phase === 'round_over' || state.phase === 'match_over';
+      dealSnap === null &&
+      (state.phase === 'round_over' || state.phase === 'match_over');
     const roundRes = state.roundResult;
     const isHumanWinner = isRevealed && roundRes?.winnerSeat === 0;
     const isHumanTurn =
-      state.phase === 'awaiting_turn_action' && state.currentTurnSeat === 0;
+      dealSnap === null &&
+      state.phase === 'awaiting_turn_action' &&
+      state.currentTurnSeat === 0;
+
+    // 发牌阶段按确定性乱序序列“边抓边翻面立起”，扣倒中点切换为标准花色点数排序
+    const isUnsortedDeal =
+      dealSnap !== null &&
+      (dealSnap.humanPhase === 'dealing_unsorted' ||
+        dealSnap.humanPhase === 'flip_down');
+    const visibleCount =
+      dealSnap !== null && dealSnap.humanPhase === 'dealing_unsorted'
+        ? Math.min(p0.hand.length, dealSnap.settledCounts[0])
+        : p0.hand.length;
+
+    const aspectKey = Math.round((this.camera.aspect || TABLE_BG_ASPECT) * 100);
+    const meldsKey = p0.melds.map((m) => m.type).join(',');
+    const layoutSig =
+      dealSnap !== null
+        ? `deal:${aspectKey}:${isUnsortedDeal ? 'u' : 's'}:${visibleCount}`
+        : `${aspectKey}:${isRevealed ? 'rev' : 'play'}:${isHumanWinner ? 'w' : 'n'}:${isHumanTurn ? 't' : 'i'}:${p0.isTing ? 'tg' : 'nt'}:${p0.hand.join(',')}:${p0.drawnTileId ?? -1}:${meldsKey}:${options.isTingSelectMode ? 'tm' : 'nm'}:${Array.from(options.tingCandidateKinds).sort((a, b) => a - b).join(',')}`;
+
+    // 脏检查：仅 selectedTileId 改变时不重建任何 3D Mesh
+    if (layoutSig === this.lastHumanHandLayoutSig && this.handEntries.length > 0) {
+      for (const entry of this.handEntries) {
+        const isSelected = !isRevealed && options.selectedTileId === entry.tileId;
+        entry.targetY = entry.baseY + (isSelected ? 0.44 : 0);
+        entry.targetZ = entry.baseZ + (isSelected ? -0.18 : 0);
+        entry.targetRotX = isSelected ? -0.26 : -0.36;
+      }
+      return;
+    }
+    this.lastHumanHandLayoutSig = layoutSig;
+
+    // 记录旧位置，供出牌/副露后其余手牌平滑合拢
+    const prevXSnapshot = new Map<TileId, number>(this.lastHandXMap);
+
+    this.humanHandGroup.clear();
+    this.handEntries = [];
+    this.hitMeshes = [];
+    this.revealEntries = this.revealEntries.filter((e) => e.seat !== 0);
+    this.activeWinRings = this.activeWinRings.filter((r) => !r.userData.isHumanWinRing);
 
     const normalTiles =
       p0.drawnTileId !== null
         ? p0.hand.filter((id) => id !== p0.drawnTileId)
         : p0.hand;
-    const ordered: Array<{
+
+    let ordered: Array<{
       id: TileId;
       kind: TileKind;
       isDrawn: boolean;
       isWin: boolean;
-    }> = normalTiles.map((id) => ({
-      id,
-      kind: tileKindOf(id),
-      isDrawn: false,
-      isWin: false,
-    }));
-    if (p0.drawnTileId !== null) {
-      ordered.push({
-        id: p0.drawnTileId,
-        kind: tileKindOf(p0.drawnTileId),
-        isDrawn: true,
-        isWin: Boolean(isHumanWinner && roundRes?.isSelfDraw),
-      });
-    } else if (
-      isHumanWinner &&
-      roundRes &&
-      !roundRes.isSelfDraw &&
-      roundRes.winTile !== null
-    ) {
-      ordered.push({
-        id: -999,
-        kind: roundRes.winTile,
-        isDrawn: true,
-        isWin: true,
-      });
+    }>;
+
+    if (isUnsortedDeal) {
+      const arr = [...normalTiles];
+      let seed =
+        (state.roundNumber * 97 +
+          (this.currentOpening?.d1 ?? 2) * 13 +
+          (this.currentOpening?.d2 ?? 5) * 7) >>>
+        0;
+      for (let i = arr.length - 1; i > 0; i--) {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        const j = seed % (i + 1);
+        const tmp = arr[i]!;
+        arr[i] = arr[j]!;
+        arr[j] = tmp;
+      }
+      ordered = arr.map((id) => ({
+        id,
+        kind: tileKindOf(id),
+        isDrawn: false,
+        isWin: false,
+      }));
+      if (p0.drawnTileId !== null) {
+        ordered.push({
+          id: p0.drawnTileId,
+          kind: tileKindOf(p0.drawnTileId),
+          isDrawn: true,
+          isWin: false,
+        });
+      }
+      ordered = ordered.slice(0, visibleCount);
+    } else {
+      ordered = normalTiles.map((id) => ({
+        id,
+        kind: tileKindOf(id),
+        isDrawn: false,
+        isWin: false,
+      }));
+      if (p0.drawnTileId !== null) {
+        ordered.push({
+          id: p0.drawnTileId,
+          kind: tileKindOf(p0.drawnTileId),
+          isDrawn: true,
+          isWin: Boolean(isHumanWinner && roundRes?.isSelfDraw),
+        });
+      } else if (
+        isHumanWinner &&
+        roundRes &&
+        !roundRes.isSelfDraw &&
+        roundRes.winTile !== null
+      ) {
+        ordered.push({
+          id: -999,
+          kind: roundRes.winTile,
+          isDrawn: true,
+          isWin: true,
+        });
+      }
     }
 
-    const scale = 1.2;
-    const step = TILE_W * scale + 0.03;
-    const hasDrawnGap = ordered.some((o) => o.isDrawn);
-    const drawnGap = hasDrawnGap ? 0.38 : 0;
-    const totalWidth = Math.max(0, ordered.length - 1) * step + drawnGap;
-    // 若人类有副露且手牌少，居中偏右一点避免视觉拥挤
-    const startX = -totalWidth / 2 + (p0.melds.length > 0 ? 0.35 : 0);
+    const fullCount = dealSnap !== null ? p0.hand.length : ordered.length;
+    const hasDrawnGap =
+      dealSnap !== null
+        ? p0.drawnTileId !== null
+        : ordered.some((o) => o.isDrawn);
+    const layout = this.computeHumanRowLayout(p0, fullCount, hasDrawnGap);
+    const scale = layout.handScale;
+    const step = layout.handStep;
+    const drawnGap = layout.drawnGap;
+    const startX = layout.handStartX;
+
+    const nextXMap = new Map<TileId, number>();
 
     ordered.forEach(({ id, kind, isDrawn, isWin }, idx) => {
       const isCandidate =
         isHumanTurn && !p0.isTing && options.tingCandidateKinds.has(kind);
       const disabled =
+        dealSnap !== null ||
         isRevealed ||
         !isHumanTurn ||
         p0.isTing ||
@@ -840,38 +1564,71 @@ export class MahjongScene3D {
 
       const mesh = createTileMesh(kind, {
         showFace: true,
-        dimmed: !isRevealed && disabled && options.isTingSelectMode,
+        dimmed:
+          !isRevealed &&
+          disabled &&
+          options.isTingSelectMode &&
+          dealSnap === null,
         tingBadge: isCandidate,
         anisotropy: this.maxAnisotropy,
       });
       mesh.scale.setScalar(scale);
 
       const x = startX + idx * step + (isDrawn ? drawnGap : 0);
+      nextXMap.set(id, x);
+      const initialX =
+        dealSnap === null && prevXSnapshot.has(id)
+          ? prevXSnapshot.get(id)!
+          : x;
+
       const baseY = 0.74 + (isWin ? 0.24 : 0);
-      const baseZ = 7.85;
-      const isSelected = !isRevealed && options.selectedTileId === id;
+      const baseZ = layout.rowZ;
+      const isSelected =
+        dealSnap === null && !isRevealed && options.selectedTileId === id;
 
       if (isRevealed) {
         mesh.position.set(x, TILE_D * scale * 0.5 + (isWin ? 0.1 : 0), baseZ - 0.15);
         mesh.rotation.x = -Math.PI / 2;
       } else {
         mesh.position.set(
-          x,
-          baseY + (isSelected ? 0.42 : 0),
+          initialX,
+          baseY + (isSelected ? 0.44 : 0),
           baseZ + (isSelected ? -0.18 : 0)
         );
-        mesh.rotation.x = -0.36;
+        mesh.rotation.x = isSelected ? -0.26 : -0.36;
       }
 
+      let winRingMesh: THREE.Mesh | null = null;
       if (isWin) {
         const ring = new THREE.Mesh(this.winRingGeo, this.winRingMat);
         ring.rotation.x = -Math.PI / 2;
         ring.position.set(x, 0.03, baseZ - 0.15);
+        ring.userData.isHumanWinRing = true;
         this.humanHandGroup.add(ring);
+        winRingMesh = ring;
+        this.activeWinRings.push(ring);
+      }
+
+      if (isRevealed) {
+        this.revealEntries.push({
+          seat: 0,
+          holder: mesh,
+          innerMesh: mesh,
+          standY: baseY,
+          flatY: TILE_D * scale * 0.5 + (isWin ? 0.1 : 0),
+          standZ: baseZ,
+          flatZ: baseZ - 0.15,
+          standRotX: -0.36,
+          flatRotX: -Math.PI / 2,
+          isWinTile: isWin,
+          isSelfDrawWin: Boolean(isWin && roundRes?.isSelfDraw),
+          winRing: winRingMesh,
+        });
       }
 
       // 不可见拾取碰撞盒，挂 tileId
       const hitMesh = new THREE.Mesh(this.hitGeo, this.hitMat);
+      hitMesh.scale.setScalar(layout.handScale / 1.2);
       hitMesh.position.copy(mesh.position);
       hitMesh.rotation.copy(mesh.rotation);
       hitMesh.userData.tileId = id;
@@ -888,14 +1645,18 @@ export class MahjongScene3D {
           baseX: x,
           baseY,
           baseZ,
-          targetY: baseY + (isSelected ? 0.42 : 0),
+          targetY: baseY + (isSelected ? 0.44 : 0),
           targetZ: baseZ + (isSelected ? -0.18 : 0),
-          targetRotX: isSelected ? -0.28 : -0.36,
+          targetRotX: isSelected ? -0.26 : -0.36,
           disabled,
         });
       }
       this.hitMeshes.push(hitMesh);
     });
+
+    if (dealSnap === null) {
+      this.lastHandXMap = nextXMap;
+    }
   }
 
   private updatePointerNdc(clientX: number, clientY: number): void {
@@ -1024,42 +1785,129 @@ export class MahjongScene3D {
       }
     }
 
-    // 玩家手牌发牌入场 / 摸牌降落 / 选中上浮平滑动画
-    const dealElapsed = elapsed - this.dealAnimStart;
-    const drawElapsed = elapsed - this.drawDropStart;
+    // 推进 3D 动效导演（双骰翻滚 / 开局抓牌与理牌 / 日常摸牌飞入）
+    const dealSnap = this.director.update(elapsed);
+    if (dealSnap.isActive && this.latestGameState) {
+      this.syncCompass(this.latestGameState, dealSnap.compassHighlightSeat);
+      if (dealSnap.headTaken !== this.lastDealingWallHead) {
+        this.lastDealingWallHead = dealSnap.headTaken;
+        this.syncWall(this.latestGameState, dealSnap.headTaken);
+      }
+      const oppKey = `${dealSnap.settledCounts[1]},${dealSnap.settledCounts[2]},${dealSnap.settledCounts[3]}`;
+      if (oppKey !== this.lastDealingOpponentsKey) {
+        this.lastDealingOpponentsKey = oppKey;
+        this.syncOpponents(this.latestGameState, dealSnap.settledCounts);
+      }
+      const humKey = `${dealSnap.humanPhase}:${dealSnap.settledCounts[0]}`;
+      if (humKey !== this.lastDealingHumanKey) {
+        this.lastDealingHumanKey = humKey;
+        this.syncHumanHand(this.latestGameState, this.currentDealOptions, dealSnap);
+      }
+    }
 
-    for (let idx = 0; idx < this.handEntries.length; idx++) {
+    // 玩家手牌平滑合拢 / 扣倒理顺 / 选中上浮动画（彻底告别“从桌底钻出”）
+    const nEntries = this.handEntries.length;
+    for (let idx = 0; idx < nEntries; idx++) {
       const entry = this.handEntries[idx]!;
-      const isSelected = this.selectedTileId === entry.tileId;
-      const isHover = !entry.disabled && this.hoveredTileId === entry.tileId;
+      const isSelected = !dealSnap.isActive && this.selectedTileId === entry.tileId;
+      const isHover = !dealSnap.isActive && !entry.disabled && this.hoveredTileId === entry.tileId;
 
-      let animOffsetY = 0;
-      if (dealElapsed >= 0 && dealElapsed < 0.52) {
-        const localT = Math.min(1, Math.max(0, (dealElapsed - idx * 0.016) / 0.24));
-        const ease = 1 - Math.pow(1 - localT, 3);
-        animOffsetY = -0.95 * (1 - ease);
-      } else if (
-        this.drawDropTileId === entry.tileId &&
-        drawElapsed >= 0 &&
-        drawElapsed < 0.22
-      ) {
-        const localT = drawElapsed / 0.22;
-        const ease = 1 - Math.pow(1 - localT, 3);
-        animOffsetY = 0.72 * (1 - ease);
+      if (dealSnap.isActive && dealSnap.humanPhase === 'flip_down') {
+        const u = Math.min(1, Math.max(0, dealSnap.humanFlipProgress));
+        const ease = u * u;
+        entry.targetY = entry.baseY + (0.34 - entry.baseY) * ease;
+        entry.targetZ = entry.baseZ + 0.14 * ease;
+        entry.targetRotX = -0.36 + (Math.PI / 2 - -0.36) * ease;
+        entry.mesh.position.x = entry.baseX;
+        entry.mesh.position.y = entry.targetY;
+        entry.mesh.position.z = entry.targetZ;
+        entry.mesh.rotation.x = entry.targetRotX;
+      } else if (dealSnap.isActive && dealSnap.humanPhase === 'flip_up') {
+        const stagger = nEntries > 1 ? (idx / (nEntries - 1)) * 0.35 : 0;
+        const localU = Math.min(
+          1,
+          Math.max(0, (dealSnap.humanFlipProgress - stagger) / (1 - stagger + 0.001))
+        );
+        const ease = 1 - Math.pow(1 - localU, 3);
+        entry.targetY = 0.34 + (entry.baseY - 0.34) * ease;
+        entry.targetZ = entry.baseZ + 0.14 * (1 - ease);
+        entry.targetRotX = Math.PI / 2 + (-0.36 - Math.PI / 2) * ease;
+        entry.mesh.position.x = entry.baseX;
+        entry.mesh.position.y = entry.targetY;
+        entry.mesh.position.z = entry.targetZ;
+        entry.mesh.rotation.x = entry.targetRotX;
+      } else {
+        entry.targetY = entry.baseY + (isSelected ? 0.44 : isHover ? 0.16 : 0);
+        entry.targetZ = entry.baseZ + (isSelected ? -0.18 : isHover ? -0.06 : 0);
+        entry.targetRotX = isSelected ? -0.26 : -0.36;
+
+        entry.mesh.position.x += (entry.baseX - entry.mesh.position.x) * lerpFactor;
+        entry.mesh.position.y += (entry.targetY - entry.mesh.position.y) * lerpFactor;
+        entry.mesh.position.z += (entry.targetZ - entry.mesh.position.z) * lerpFactor;
+        entry.mesh.rotation.x += (entry.targetRotX - entry.mesh.rotation.x) * lerpFactor;
       }
 
-      entry.targetY =
-        entry.baseY + (isSelected ? 0.44 : isHover ? 0.16 : 0) + animOffsetY;
-      entry.targetZ =
-        entry.baseZ + (isSelected ? -0.18 : isHover ? -0.06 : 0);
-      entry.targetRotX = isSelected ? -0.26 : -0.36;
-
-      entry.mesh.position.y += (entry.targetY - entry.mesh.position.y) * lerpFactor;
-      entry.mesh.position.z += (entry.targetZ - entry.mesh.position.z) * lerpFactor;
-      entry.mesh.rotation.x += (entry.targetRotX - entry.mesh.rotation.x) * lerpFactor;
-
+      entry.hitMesh.position.x = entry.mesh.position.x;
       entry.hitMesh.position.y = entry.mesh.position.y;
       entry.hitMesh.position.z = entry.mesh.position.z;
+      entry.hitMesh.rotation.x = entry.mesh.rotation.x;
+    }
+
+    // 推进终局 4 拍胡牌定格 / 点炮牵引飞行 / 错峰推牌亮牌节奏
+    const revealSnap = this.director.updateReveal(elapsed);
+    if (revealSnap && !revealSnap.isCompleted) {
+      for (const r of this.revealEntries) {
+        const p = revealSnap.seatRevealProgress[r.seat]!;
+        // 点炮/抢杠胡牌张在飞抵前隐藏静态占位，由飞行张接管
+        if (r.isWinTile && !r.isSelfDrawWin && revealSnap.winTilePhase !== 'landed') {
+          r.holder.visible = false;
+          if (r.winRing) r.winRing.visible = false;
+          continue;
+        }
+        r.holder.visible = true;
+
+        let selfDrawLift = 0;
+        let extraStandTilt = 0;
+        if (r.isWinTile && r.isSelfDrawWin) {
+          if (revealSnap.winTilePhase === 'freeze_hover') {
+            const ease = 1 - Math.pow(1 - revealSnap.winTileProgress, 3);
+            selfDrawLift = 0.62 * ease;
+            extraStandTilt = 0.18 * ease;
+          } else if (revealSnap.winTilePhase === 'slamming') {
+            const u = revealSnap.winTileProgress;
+            const slamEase = 1 - u * u;
+            selfDrawLift = 0.62 * slamEase;
+            extraStandTilt = 0.18 * slamEase;
+          }
+        }
+
+        if (r.seat === 0) {
+          r.holder.position.y =
+            r.standY + (r.flatY - r.standY) * p + selfDrawLift;
+          r.holder.position.z = r.standZ + (r.flatZ - r.standZ) * p;
+          r.holder.rotation.x =
+            r.standRotX + (r.flatRotX - r.standRotX) * p + extraStandTilt;
+        } else {
+          r.holder.position.y =
+            r.standY + (r.flatY - r.standY) * p + selfDrawLift;
+          r.innerMesh.rotation.x =
+            r.standRotX + (r.flatRotX - r.standRotX) * p;
+        }
+        if (r.winRing) {
+          r.winRing.visible = p >= 0.45 || revealSnap.winTilePhase === 'landed';
+        }
+      }
+    }
+
+    // 胡牌底部金环细腻呼吸脉冲
+    if (this.activeWinRings.length > 0) {
+      const pulse = 1 + Math.sin(elapsed * 4.5) * 0.08;
+      this.winRingMat.opacity = 0.72 + Math.sin(elapsed * 4.5) * 0.2;
+      for (const ring of this.activeWinRings) {
+        if (ring.visible) {
+          ring.scale.setScalar(pulse);
+        }
+      }
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -1075,6 +1923,7 @@ export class MahjongScene3D {
     el.removeEventListener('pointerup', this.onPointerUp);
     el.removeEventListener('pointercancel', this.onPointerCancel);
 
+    this.director.dispose();
     this.compassTexture.dispose();
     this.hitGeo.dispose();
     this.hitMat.dispose();

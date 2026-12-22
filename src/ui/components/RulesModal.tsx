@@ -13,7 +13,7 @@ export function RulesModal({
 }: RulesModalProps) {
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-6">
-      <div className="glass-panel rounded-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden animate-modal-pop">
+      <div className="glass-panel rounded-2xl w-full max-w-2xl max-h-[92dvh] [@media(max-height:500px)]:max-h-[96dvh] flex flex-col overflow-hidden animate-modal-pop">
         <div className="shrink-0 px-5 py-3 border-b border-amber-400/30 flex items-center justify-between mahjong-wood-frame">
           <h2 className="text-base sm:text-lg font-black text-amber-200">
             山西扣点麻将 · 规则速查
@@ -27,7 +27,7 @@ export function RulesModal({
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 p-4 sm:p-5 overflow-y-auto space-y-4 text-xs sm:text-sm text-emerald-50/90 leading-relaxed">
+        <div className="flex-1 min-h-0 p-4 sm:p-5 [@media(max-height:500px)]:p-3 overflow-y-auto tea-scroll space-y-4 [@media(max-height:500px)]:space-y-2.5 text-xs sm:text-sm text-emerald-50/90 leading-relaxed">
           {activeRules && (
             <section className="rounded-xl bg-amber-400/12 border border-amber-300/45 p-3 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
