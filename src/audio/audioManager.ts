@@ -45,9 +45,33 @@ class AudioManager {
   private voice = new MahjongVoicePlayer();
   private settings: AudioSettings = loadAudioSettings();
   private unlockBound = false;
+  private aiHuCueToken = 0;
+  private aiHuCueTimer: number | null = null;
+  private aiHuCuePending = false;
+  private aiHuCueListeners = new Set<() => void>();
 
   constructor() {
     this.bindIosUnlock();
+  }
+
+  public isAiHuCuePending(): boolean {
+    return this.aiHuCuePending;
+  }
+
+  public subscribeAiHuRevealCue(listener: () => void): () => void {
+    this.aiHuCueListeners.add(listener);
+    return () => {
+      this.aiHuCueListeners.delete(listener);
+    };
+  }
+
+  public cancelPendingAiHuCue(): void {
+    this.aiHuCueToken++;
+    if (this.aiHuCueTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.aiHuCueTimer);
+      this.aiHuCueTimer = null;
+    }
+    this.aiHuCuePending = false;
   }
 
   private bindIosUnlock(): void {
@@ -201,12 +225,9 @@ class AudioManager {
       );
     }
     if (this.settings.voiceEnabled) {
+      // 补杠语音统一使用「杠」
       const voiceKey: VoiceActionKey =
-        kongType === 'concealed_kong'
-          ? 'concealed_kong'
-          : kongType === 'added_kong'
-            ? 'added_kong'
-            : 'kong';
+        kongType === 'concealed_kong' ? 'concealed_kong' : 'kong';
       this.voice.playAction(
         this.ensureContext(),
         voiceKey,
@@ -221,23 +242,66 @@ class AudioManager {
     isRobKong: boolean,
     seat: SeatIndex = 0
   ): void {
-    if (this.settings.sfxEnabled) {
-      this.runWithAudio((ctx) =>
-        this.sfx.playHuFanfare(ctx, this.settings.sfxVolume)
-      );
+    this.cancelPendingAiHuCue();
+    const voiceKey: VoiceActionKey = isRobKong
+      ? 'rob_kong'
+      : isSelfDraw
+        ? 'self_draw'
+        : 'hu';
+
+    // 玩家自己胡牌维持即时音效与特效
+    if (seat === 0) {
+      if (this.settings.sfxEnabled) {
+        this.runWithAudio((ctx) =>
+          this.sfx.playHuFanfare(ctx, this.settings.sfxVolume)
+        );
+      }
+      if (this.settings.voiceEnabled) {
+        this.voice.playAction(
+          this.ensureContext(),
+          voiceKey,
+          this.settings.voiceVolume,
+          seat
+        );
+      }
+      return;
     }
+
+    // AI 胡牌：先说完「胡了/自摸」，停顿 1 秒后再通知音效/特效/3D 推牌亮牌
+    this.aiHuCuePending = true;
+    const token = ++this.aiHuCueToken;
+    const scheduleEffectAfterVoice = () => {
+      if (token !== this.aiHuCueToken) return;
+      const fireCue = () => {
+        if (token !== this.aiHuCueToken) return;
+        this.aiHuCuePending = false;
+        this.aiHuCueTimer = null;
+        if (this.settings.sfxEnabled) {
+          this.runWithAudio((ctx) =>
+            this.sfx.playHuFanfare(ctx, this.settings.sfxVolume)
+          );
+        }
+        for (const fn of this.aiHuCueListeners) {
+          fn();
+        }
+      };
+      if (typeof window !== 'undefined') {
+        this.aiHuCueTimer = window.setTimeout(fireCue, 1000);
+      } else {
+        fireCue();
+      }
+    };
+
     if (this.settings.voiceEnabled) {
-      const voiceKey: VoiceActionKey = isRobKong
-        ? 'rob_kong'
-        : isSelfDraw
-          ? 'self_draw'
-          : 'hu';
       this.voice.playAction(
         this.ensureContext(),
         voiceKey,
         this.settings.voiceVolume,
-        seat
+        seat,
+        scheduleEffectAfterVoice
       );
+    } else {
+      scheduleEffectAfterVoice();
     }
   }
 

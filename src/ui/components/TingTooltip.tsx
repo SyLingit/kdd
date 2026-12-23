@@ -57,12 +57,7 @@ export function TingTooltip({
       )}
       <div className="flex items-center gap-2 flex-wrap">
         {playableWaits.map((kind) => {
-          const pts = getTilePoints(kind);
           const rem = remainingCounts[kind] ?? 0;
-          const tag =
-            pts >= 6
-              ? { text: `${pts}点·可胡炮`, cls: 'text-[#15803d]' }
-              : { text: `${pts}点·仅自摸`, cls: 'text-[#b45309]' };
 
           return (
             <div
@@ -70,20 +65,15 @@ export function TingTooltip({
               className="flex items-center gap-1.5 bg-[#f4ebd9] border border-[#c8ab76]/60 rounded-lg px-1.5 py-1"
             >
               <MahjongTile kind={kind} variant="mini" />
-              <div className="leading-tight">
-                <div className="text-[11px] font-bold text-[#3b2713]">
-                  {getTileName(kind)}
-                  <span
-                    className={`ml-1 ${
-                      rem === 0 ? 'text-[#9a8468]' : 'text-[#b45309]'
-                    }`}
-                  >
-                    余{rem}
-                  </span>
-                </div>
-                <div className={`text-[10px] font-semibold ${tag.cls}`}>
-                  {tag.text}
-                </div>
+              <div className="text-[11px] font-bold text-[#3b2713] leading-tight">
+                {getTileName(kind)}
+                <span
+                  className={`ml-1 tabular-nums ${
+                    rem === 0 ? 'text-[#9a8468]' : 'text-[#b45309]'
+                  }`}
+                >
+                  余{rem}
+                </span>
               </div>
             </div>
           );

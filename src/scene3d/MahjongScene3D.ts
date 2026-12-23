@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { audioManager } from '../audio/audioManager.ts';
 import {
   sortTileIds,
   tileKindOf,
@@ -174,6 +175,7 @@ export class MahjongScene3D {
   private lastRevealRoundKey = -1;
   private revealEntries: RevealTileEntry[] = [];
   private activeWinRings: THREE.Mesh[] = [];
+  private unsubscribeAiHuCue: (() => void) | null = null;
   private flyingDiscard: FlyingDiscardAnim | null = null;
   private shakeStart = -10;
   private shakeIntensity = 0;
@@ -549,6 +551,11 @@ export class MahjongScene3D {
   }
 
   public skipReveal(): void {
+    audioManager.cancelPendingAiHuCue();
+    if (this.unsubscribeAiHuCue) {
+      this.unsubscribeAiHuCue();
+      this.unsubscribeAiHuCue = null;
+    }
     this.director.skipHuReveal();
   }
 
@@ -660,6 +667,10 @@ export class MahjongScene3D {
       this.lastRevealRoundKey = -1;
       this.revealEntries = [];
       this.activeWinRings = [];
+      if (this.unsubscribeAiHuCue) {
+        this.unsubscribeAiHuCue();
+        this.unsubscribeAiHuCue = null;
+      }
       this.director.clearReveal();
       this.flyingDiscard = null;
       this.lastWallSig = '';
@@ -788,6 +799,12 @@ export class MahjongScene3D {
               ? new THREE.Vector3(0, 0.28, 0)
               : null;
 
+        if (this.unsubscribeAiHuCue) {
+          this.unsubscribeAiHuCue();
+          this.unsubscribeAiHuCue = null;
+        }
+        const waitForAiHuVoice = isHu && winSeat !== null && winSeat !== 0;
+
         this.director.startHuReveal(
           {
             outcome: rr.outcome,
@@ -802,8 +819,19 @@ export class MahjongScene3D {
             targetRotY,
             targetScale,
           },
-          now
+          now,
+          waitForAiHuVoice
         );
+
+        if (waitForAiHuVoice) {
+          this.unsubscribeAiHuCue = audioManager.subscribeAiHuRevealCue(() => {
+            if (this.unsubscribeAiHuCue) {
+              this.unsubscribeAiHuCue();
+              this.unsubscribeAiHuCue = null;
+            }
+            this.director.releaseHuReveal(this.clock.elapsedTime);
+          });
+        }
       }
     }
   }
@@ -1916,6 +1944,10 @@ export class MahjongScene3D {
   public dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
+    if (this.unsubscribeAiHuCue) {
+      this.unsubscribeAiHuCue();
+      this.unsubscribeAiHuCue = null;
+    }
 
     const el = this.renderer.domElement;
     el.removeEventListener('pointermove', this.onPointerMove);

@@ -16,7 +16,6 @@ const SEAT_ACTION_PRELOAD_KEYS: readonly string[] = [
   'act_pong',
   'act_kong',
   'act_concealed_kong',
-  'act_added_kong',
   'act_ting',
   'act_hu',
   'act_self_draw',
@@ -24,7 +23,11 @@ const SEAT_ACTION_PRELOAD_KEYS: readonly string[] = [
 ];
 
 const STALE_PENDING_TILE_MS = 380;
+const MAX_TILE_VOICE_DELAY_MS = 150;
 const BREATH_GAP_MS = 25;
+const AI_PRELOAD_BATCH_SIZE = 4;
+const AI_PRELOAD_BATCH_GAP_MS = 70;
+const ON_ENDED_SAFETY_MS = 1800;
 
 interface PendingTileVoice {
   key: string;
@@ -32,9 +35,15 @@ interface PendingTileVoice {
   queuedAt: number;
 }
 
+interface PlayNowOptions {
+  requestedAt?: number;
+  maxDelayMs?: number;
+  onEnded?: () => void;
+}
+
 /**
- * 裁剪神经网络语音自带的前导/尾随静音，消除 150-190ms 起音延迟与 700ms 空尾，
- * 让每条报牌干脆控制在 ~400ms 内，避免快速出牌时被截断。
+ * 裁剪神经网络语音自带的前导/尾随静音，保留完整字头字尾，
+ * 避免起音滞后或吞字截断。
  */
 function trimSilenceBuffer(
   ctx: AudioContext,
@@ -52,7 +61,7 @@ function trimSilenceBuffer(
   }
   if (peak < 1e-4) return buffer;
 
-  const thresh = peak * 0.025;
+  const thresh = peak * 0.012;
   let first = 0;
   while (first < len && Math.abs(data0[first]!) <= thresh) {
     first++;
@@ -62,8 +71,8 @@ function trimSilenceBuffer(
     last--;
   }
 
-  const padIn = Math.floor(sr * 0.006);
-  const padOut = Math.floor(sr * 0.03);
+  const padIn = Math.floor(sr * 0.012);
+  const padOut = Math.floor(sr * 0.045);
   const start = Math.max(0, first - padIn);
   const end = Math.min(len - 1, last + padOut);
   const outLen = Math.max(1, end - start + 1);
@@ -73,8 +82,8 @@ function trimSilenceBuffer(
   }
 
   const trimmed = ctx.createBuffer(chCount, outLen, sr);
-  const fadeInSamples = Math.min(outLen, Math.floor(sr * 0.003));
-  const fadeOutSamples = Math.min(outLen, Math.floor(sr * 0.012));
+  const fadeInSamples = Math.min(outLen, Math.floor(sr * 0.004));
+  const fadeOutSamples = Math.min(outLen, Math.floor(sr * 0.015));
 
   for (let ch = 0; ch < chCount; ch++) {
     const src = buffer.getChannelData(ch);
@@ -97,7 +106,8 @@ function trimSilenceBuffer(
 /**
  * 离线四人分角色神经网络中文语音播放器：
  * - 单声道严格防重叠（绝不“百家争鸣”）
- * - 静音裁剪 + 最新 1 槽位衔接队列：前一句完整说完后顺滑衔接最新报牌，绝不被半截顶掉
+ * - 解锁后分批低并发预解码四家全部语音，消除手机端现拉现解延迟
+ * - 静音温和裁剪 + 异步解码时效守卫 + 最新 1 槽位衔接队列，杜绝错拍与半截腰斩
  * - 碰/杠/听/胡高优先级动作淡出切换即时喊出
  */
 export class MahjongVoicePlayer {
@@ -107,10 +117,15 @@ export class MahjongVoicePlayer {
   private activeGain: GainNode | null = null;
   private activeHtmlAudio: HTMLAudioElement | null = null;
   private isPlaying = false;
+  private isLoadingVoice = false;
   private pendingTile: PendingTileVoice | null = null;
   private pendingTimer: number | null = null;
   private preloaded = false;
   private playSeq = 0;
+
+  private get isBusy(): boolean {
+    return this.isPlaying || this.isLoadingVoice;
+  }
 
   private getUrl(key: string): string {
     return `${import.meta.env.BASE_URL}audio/voice/${key}.mp3`;
@@ -146,6 +161,35 @@ export class MahjongVoicePlayer {
     return task;
   }
 
+  private preloadAiTilesInBatches(ctx: AudioContext): void {
+    const keys: string[] = [];
+    for (let seat = 1; seat < 4; seat++) {
+      for (let k = 0; k < 34; k++) {
+        keys.push(`s${seat}/tile_${k}`);
+      }
+    }
+    let idx = 0;
+    const nextBatch = () => {
+      if (idx >= keys.length) return;
+      const slice = keys.slice(idx, idx + AI_PRELOAD_BATCH_SIZE);
+      idx += AI_PRELOAD_BATCH_SIZE;
+      Promise.all(slice.map((k) => this.loadBuffer(ctx, k))).finally(() => {
+        if (idx < keys.length) {
+          if (typeof window !== 'undefined') {
+            window.setTimeout(nextBatch, AI_PRELOAD_BATCH_GAP_MS);
+          } else {
+            nextBatch();
+          }
+        }
+      });
+    };
+    if (typeof window !== 'undefined') {
+      window.setTimeout(nextBatch, 180);
+    } else {
+      nextBatch();
+    }
+  }
+
   public preloadCore(ctx: AudioContext): void {
     if (this.preloaded) return;
     this.preloaded = true;
@@ -156,10 +200,11 @@ export class MahjongVoicePlayer {
         void this.loadBuffer(ctx, `s${seat}/${actionKey}`);
       }
     }
-    // 优先预加载玩家自己的 34 张出牌语音，其余 AI 座位按需异步解码并缓存
+    // 优先预加载玩家自己的 34 张出牌语音，随后低并发分批补齐 3 位 AI 语音
     for (let k = 0; k < 34; k++) {
       void this.loadBuffer(ctx, `s0/tile_${k}`);
     }
+    this.preloadAiTilesInBatches(ctx);
   }
 
   private clearPending(): void {
@@ -228,7 +273,7 @@ export class MahjongVoicePlayer {
     }
     this.pendingTimer = window.setTimeout(() => {
       this.pendingTimer = null;
-      if (!this.isPlaying) {
+      if (!this.isBusy) {
         void this.playNow(ctx, next.key, next.volume);
       }
     }, BREATH_GAP_MS);
@@ -237,21 +282,68 @@ export class MahjongVoicePlayer {
   private async playNow(
     ctx: AudioContext | null,
     key: string,
-    volume: number
+    volume: number,
+    options?: PlayNowOptions
   ): Promise<void> {
-    if (volume <= 0.01) return;
+    let endedCalled = false;
+    let safetyTimer: number | null = null;
+    const fireEnded = () => {
+      if (endedCalled) return;
+      endedCalled = true;
+      if (safetyTimer !== null && typeof window !== 'undefined') {
+        window.clearTimeout(safetyTimer);
+        safetyTimer = null;
+      }
+      options?.onEnded?.();
+    };
+
+    if (volume <= 0.01) {
+      fireEnded();
+      return;
+    }
+
+    if (options?.onEnded && typeof window !== 'undefined') {
+      safetyTimer = window.setTimeout(fireEnded, ON_ENDED_SAFETY_MS);
+    }
+
     const seq = ++this.playSeq;
+    const requestedAt = options?.requestedAt ?? performance.now();
 
     if (ctx) {
-      if (ctx.state !== 'running') {
-        try {
-          await ctx.resume();
-        } catch {
-          // ignore
+      this.isLoadingVoice = true;
+      let buffer: AudioBuffer | null = null;
+      try {
+        if (ctx.state !== 'running') {
+          try {
+            await ctx.resume();
+          } catch {
+            // ignore
+          }
+        }
+        buffer = await this.loadBuffer(ctx, key);
+      } finally {
+        if (seq === this.playSeq) {
+          this.isLoadingVoice = false;
         }
       }
-      const buffer = await this.loadBuffer(ctx, key);
-      if (seq !== this.playSeq) return;
+
+      if (seq !== this.playSeq) {
+        fireEnded();
+        return;
+      }
+
+      // 若普通报牌在未缓存解码期间已严重滞后，直接放弃补播（已写入缓存供下次零延迟使用）
+      if (
+        options?.maxDelayMs !== undefined &&
+        performance.now() - requestedAt > options.maxDelayMs
+      ) {
+        if (!this.isBusy) {
+          this.schedulePendingIfFresh(ctx);
+        }
+        fireEnded();
+        return;
+      }
+
       if (buffer) {
         this.stopCurrent(ctx, 15);
         const src = ctx.createBufferSource();
@@ -270,13 +362,18 @@ export class MahjongVoicePlayer {
             this.isPlaying = false;
             this.schedulePendingIfFresh(ctx);
           }
+          fireEnded();
         };
         src.start();
         return;
       }
     }
 
-    if (seq !== this.playSeq) return;
+    if (seq !== this.playSeq) {
+      fireEnded();
+      return;
+    }
+
     try {
       this.stopCurrent(ctx, 15);
       const audio = new Audio(this.getUrl(key));
@@ -289,10 +386,19 @@ export class MahjongVoicePlayer {
           this.isPlaying = false;
           if (ctx) this.schedulePendingIfFresh(ctx);
         }
+        fireEnded();
+      };
+      audio.onerror = () => {
+        if (this.activeHtmlAudio === audio) {
+          this.activeHtmlAudio = null;
+          this.isPlaying = false;
+        }
+        fireEnded();
       };
       await audio.play();
     } catch {
       this.isPlaying = false;
+      fireEnded();
     }
   }
 
@@ -309,8 +415,8 @@ export class MahjongVoicePlayer {
       void this.loadBuffer(ctx, key);
     }
 
-    if (this.isPlaying && ctx) {
-      // 当前有人正在说话：不打断、不叠加，只保留最新一张待报的牌
+    if (this.isBusy && ctx) {
+      // 当前正在播放或解码中：不打断、不叠加，仅保留最新一张待报的牌
       this.pendingTile = {
         key,
         volume,
@@ -324,18 +430,25 @@ export class MahjongVoicePlayer {
       this.pendingTimer = null;
     }
     this.pendingTile = null;
-    void this.playNow(ctx, key, volume);
+    void this.playNow(ctx, key, volume, {
+      requestedAt: performance.now(),
+      maxDelayMs: MAX_TILE_VOICE_DELAY_MS,
+    });
   }
 
   public playAction(
     ctx: AudioContext | null,
     action: VoiceActionKey,
     volume: number,
-    seat: SeatIndex = 0
+    seat: SeatIndex = 0,
+    onEnded?: () => void
   ): void {
-    if (volume <= 0.01) return;
+    if (volume <= 0.01) {
+      onEnded?.();
+      return;
+    }
     this.clearPending();
     const key = action === 'draw' ? 'act_draw' : `s${seat}/act_${action}`;
-    void this.playNow(ctx, key, volume);
+    void this.playNow(ctx, key, volume, { onEnded });
   }
 }

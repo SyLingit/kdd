@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { audioManager } from '../../audio/audioManager.ts';
 import {
   EFFECT_ASSET_DIMENSIONS,
   getActionEffectAsset,
@@ -90,11 +91,34 @@ function getGoldFoilCount(patterns?: PatternKey[]): number {
 }
 
 export function EffectOverlay({
-  effect,
+  effect: rawEffect,
   seatAnchors = null,
 }: EffectOverlayProps) {
+  const [effect, setEffect] = useState<TableEffectEvent | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const particlesRef = useRef<TeaParticle[]>([]);
+
+  // AI 胡牌：等「胡了/自摸」语音播完并停顿 1 秒后，再触发书法大字与金箔粒子特效
+  useEffect(() => {
+    if (!rawEffect) {
+      setEffect(null);
+      return;
+    }
+    const isAiHu =
+      (rawEffect.kind === 'hu' ||
+        rawEffect.kind === 'self_draw' ||
+        rawEffect.kind === 'rob_kong') &&
+      rawEffect.seat !== undefined &&
+      rawEffect.seat !== 0;
+
+    if (isAiHu && audioManager.isAiHuCuePending()) {
+      setEffect(null);
+      return audioManager.subscribeAiHuRevealCue(() => {
+        setEffect(rawEffect);
+      });
+    }
+    setEffect(rawEffect);
+  }, [rawEffect]);
 
   // 预解码书法贴图，消除首帧异步解码引起的布局抖动
   useEffect(() => {

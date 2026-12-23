@@ -227,6 +227,8 @@ export class SceneAnimationDirector {
 
   // 终局 4 拍胡牌定格与推牌演出状态
   private revealActive = false;
+  private revealHolding = false;
+  private revealHoldStartedAt = 0;
   private revealConfig: HuRevealConfig | null = null;
   private revealStartElapsed = 0;
   private revealLastVignette = false;
@@ -565,6 +567,7 @@ export class SceneAnimationDirector {
 
   public clearReveal(): void {
     this.revealActive = false;
+    this.revealHolding = false;
     this.revealConfig = null;
     if (this.revealWinTrail) {
       this.revealWinTrail.geometry.dispose();
@@ -592,10 +595,13 @@ export class SceneAnimationDirector {
       targetRotY: number;
       targetScale: number;
     },
-    nowElapsed: number
+    nowElapsed: number,
+    holdForCue = false
   ): void {
     this.clearReveal();
     this.revealActive = true;
+    this.revealHolding = holdForCue;
+    this.revealHoldStartedAt = nowElapsed;
     this.revealConfig = config;
     this.revealStartElapsed = nowElapsed;
     this.revealWinSlamFired = false;
@@ -657,6 +663,12 @@ export class SceneAnimationDirector {
     }
   }
 
+  public releaseHuReveal(nowElapsed: number): void {
+    if (!this.revealActive || !this.revealHolding) return;
+    this.revealHolding = false;
+    this.revealStartElapsed = nowElapsed;
+  }
+
   /**
    * 轻点屏幕立即跳过终局定格与推牌动画，直达摊牌终态与结算面板
    */
@@ -671,6 +683,24 @@ export class SceneAnimationDirector {
    */
   public updateReveal(nowElapsed: number): HuRevealSnapshot | null {
     if (!this.revealActive || !this.revealConfig) return null;
+
+    if (this.revealHolding) {
+      if (nowElapsed - this.revealHoldStartedAt > 3.2) {
+        this.revealHolding = false;
+        this.revealStartElapsed = nowElapsed;
+      } else {
+        const holdSnap = evaluateHuReveal(
+          this.revealConfig,
+          0.08,
+          this.speedKey
+        );
+        if (holdSnap.vignetteActive !== this.revealLastVignette) {
+          this.revealLastVignette = holdSnap.vignetteActive;
+          this.callbacks.onRevealVignetteChange?.(holdSnap.vignetteActive);
+        }
+        return holdSnap;
+      }
+    }
 
     const snap = evaluateHuReveal(
       this.revealConfig,
