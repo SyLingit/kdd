@@ -1,3 +1,4 @@
 Sources:
 - Real mahjong tile discard sample (dahai11.wav) and gong resonance (nc43994.wav) derived from kobalab/Majiang (https://github.com/kobalab/Majiang), MIT License (Copyright (c) 2017 Satoshi Kobayashi).
 - Plucked pentatonic chime flourishes generated offline via Karplus-Strong physical string modeling for hu / ting / draw_round accents.
+- Real dice rolling sound effect (dice_roll.wav) spliced from Kenney Casino Audio (dice-shake-1.ogg, dice-throw-3.ogg, https://kenney.nl/assets/casino-audio), CC0 1.0 Universal (Public Domain).

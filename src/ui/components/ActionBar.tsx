@@ -1,3 +1,4 @@
+import { TileFaceSvg } from '../../assets/tiles/TileFaceSvg.tsx';
 import { getTileName, tileKindOf } from '../../engine/tiles.ts';
 import type {
   ClaimDecision,
@@ -5,7 +6,6 @@ import type {
   LegalTurnActions,
   TileKind,
 } from '../../engine/types.ts';
-import { MahjongTile } from './MahjongTile.tsx';
 
 interface ActionBarProps {
   gameState: GameState;
@@ -42,7 +42,7 @@ const MEDALLION_STYLES: Record<
     border: '2px solid #fae09b',
     ring: 'inset 0 0 0 1.5px rgba(255, 232, 176, 0.45), inset 0 2px 6px rgba(255, 224, 180, 0.35)',
     text: '#fff6d6',
-    size: 'w-12 h-12 sm:w-14 sm:h-14 [@media(max-height:500px)]:w-11 [@media(max-height:500px)]:h-11',
+    size: 'w-[50px] h-[50px] sm:w-[58px] sm:h-[58px] [@media(max-height:500px)]:w-[44px] [@media(max-height:500px)]:h-[44px]',
     shadow: '0 6px 18px rgba(110, 14, 11, 0.58)',
   },
   gold: {
@@ -50,7 +50,7 @@ const MEDALLION_STYLES: Record<
     border: '2px solid #fff3c7',
     ring: 'inset 0 0 0 1.5px rgba(255, 248, 220, 0.55), inset 0 2px 5px rgba(255, 255, 240, 0.4)',
     text: '#3b1e03',
-    size: 'w-11 h-11 sm:w-[52px] sm:h-[52px] [@media(max-height:500px)]:w-10 [@media(max-height:500px)]:h-10',
+    size: 'w-[46px] h-[46px] sm:w-[54px] sm:h-[54px] [@media(max-height:500px)]:w-[42px] [@media(max-height:500px)]:h-[42px]',
     shadow: '0 6px 16px rgba(92, 56, 8, 0.48)',
   },
   jade: {
@@ -58,7 +58,7 @@ const MEDALLION_STYLES: Record<
     border: '2px solid #f0d797',
     ring: 'inset 0 0 0 1.5px rgba(255, 246, 214, 0.4), inset 0 2px 5px rgba(210, 255, 232, 0.3)',
     text: '#fffdf2',
-    size: 'w-11 h-11 sm:w-[52px] sm:h-[52px] [@media(max-height:500px)]:w-10 [@media(max-height:500px)]:h-10',
+    size: 'w-[46px] h-[46px] sm:w-[54px] sm:h-[54px] [@media(max-height:500px)]:w-[42px] [@media(max-height:500px)]:h-[42px]',
     shadow: '0 6px 16px rgba(14, 72, 46, 0.5)',
   },
   ivory: {
@@ -66,23 +66,19 @@ const MEDALLION_STYLES: Record<
     border: '1.5px solid #b59254',
     ring: 'inset 0 0 0 1.5px rgba(255, 253, 246, 0.85)',
     text: '#4a3217',
-    size: 'w-10 h-10 sm:w-11 sm:h-11 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9',
+    size: 'w-[38px] h-[38px] sm:w-[44px] sm:h-[44px] [@media(max-height:500px)]:w-[36px] [@media(max-height:500px)]:h-[36px]',
     shadow: '0 5px 14px rgba(58, 38, 12, 0.36)',
   },
 };
 
-function ActionMedallion({
+function MedallionVisual({
   label,
-  subLabel,
   variant,
   glow = false,
-  onClick,
 }: {
   label: string;
-  subLabel?: string;
   variant: MedallionVariant;
   glow?: boolean;
-  onClick: () => void;
 }) {
   const st = MEDALLION_STYLES[variant];
   const textLen = Array.from(label).length;
@@ -94,10 +90,8 @@ function ActionMedallion({
         : 'text-base sm:text-lg [@media(max-height:500px)]:text-base';
 
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`relative rounded-full flex flex-col items-center justify-center leading-none cursor-pointer select-none transition-transform duration-150 hover:scale-105 active:scale-95 ${
+    <span
+      className={`relative rounded-full flex items-center justify-center leading-none overflow-hidden ${
         st.size
       } ${glow ? 'animate-pulse-glow' : ''}`}
       style={{
@@ -109,7 +103,11 @@ function ActionMedallion({
       }}
     >
       <span
-        className={`font-black tracking-wide ${textSize}`}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-[18%] top-[3px] h-[34%] rounded-full bg-gradient-to-b from-white/40 to-transparent"
+      />
+      <span
+        className={`relative font-black tracking-wide ${textSize}`}
         style={{
           textShadow:
             variant === 'crimson' || variant === 'jade'
@@ -119,34 +117,86 @@ function ActionMedallion({
       >
         {label}
       </span>
-      {subLabel && (
-        <span
-          className="mt-0.5 text-[9px] font-bold leading-none opacity-90"
-          style={{
-            fontFamily:
-              "'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
-          }}
-        >
-          {subLabel}
-        </span>
-      )}
+    </span>
+  );
+}
+
+function ActionMedallion({
+  label,
+  variant,
+  glow = false,
+  onClick,
+}: {
+  label: string;
+  variant: MedallionVariant;
+  glow?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="cursor-pointer select-none focus:outline-none transition-transform duration-150 hover:scale-105 active:scale-95"
+    >
+      <MedallionVisual label={label} variant={variant} glow={glow} />
     </button>
   );
 }
 
-function TargetTilePill({ kind }: { kind: TileKind }) {
+function FloatingActionTile({ kind }: { kind: TileKind }) {
+  const tileName = getTileName(kind);
   return (
-    <div className="flex items-center gap-1 px-1.5 py-1 rounded-xl bg-[#faf3e3]/92 border border-[#c8a666] shadow-[0_4px_12px_rgba(46,28,8,0.28)] backdrop-blur-sm">
-      <MahjongTile kind={kind} variant="mini" />
-      <span className="text-[10px] sm:text-[11px] font-black text-[#452c11] pr-0.5">
-        {getTileName(kind)}
-      </span>
+    <div
+      role="img"
+      aria-label={tileName}
+      title={tileName}
+      className="relative shrink-0 w-[32px] h-[44px] sm:w-[37px] sm:h-[50px] [@media(max-height:500px)]:w-[29px] [@media(max-height:500px)]:h-[40px] rounded-[5px] select-none overflow-hidden"
+      style={{
+        background: 'linear-gradient(180deg, #fffef9 0%, #f6efe0 72%, #e9ddc4 100%)',
+        border: '1px solid #d5c49f',
+        boxShadow:
+          '0 3px 0 #136d4c, 0 4px 0 #083d29, 0 7px 14px rgba(15, 10, 4, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.95)',
+      }}
+    >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[4px] bg-gradient-to-b from-[#1fb582] to-[#0d6c4a] border-b border-emerald-950/20"
+      />
+      <div className="w-full h-full pt-[5px] px-[2px] pb-[2px] flex items-center justify-center">
+        <TileFaceSvg kind={kind} className="w-full h-full" />
+      </div>
     </div>
   );
 }
 
+function PairedTileAction({
+  kind,
+  label,
+  variant,
+  glow = false,
+  onClick,
+}: {
+  kind: TileKind;
+  label: string;
+  variant: MedallionVariant;
+  glow?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={`${label} ${getTileName(kind)}`}
+      className="group flex items-center gap-1.5 cursor-pointer select-none focus:outline-none transition-transform duration-150 hover:scale-105 active:scale-95"
+    >
+      <FloatingActionTile kind={kind} />
+      <MedallionVisual label={label} variant={variant} glow={glow} />
+    </button>
+  );
+}
+
 const FLOATING_RIGHT_CLS =
-  'pointer-events-auto fixed right-[23vw] [@media(max-aspect-ratio:4/3)]:right-[10vw] bottom-[clamp(92px,26.5dvh,235px)] [@media(max-height:500px)]:bottom-[clamp(78px,21.5dvh,106px)] z-25 flex items-center gap-2 sm:gap-2.5 animate-modal-pop';
+  'pointer-events-auto fixed right-[23vw] [@media(max-aspect-ratio:4/3)]:right-[10vw] bottom-[clamp(92px,26.5dvh,235px)] [@media(max-height:500px)]:bottom-[clamp(78px,21.5dvh,106px)] z-25 flex items-center gap-2.5 sm:gap-3 animate-modal-pop';
 
 export function ActionBar({
   gameState,
@@ -191,7 +241,7 @@ export function ActionBar({
 
     return (
       <div className={FLOATING_RIGHT_CLS}>
-        {targetKind !== undefined && <TargetTilePill kind={targetKind} />}
+        {targetKind !== undefined && <FloatingActionTile kind={targetKind} />}
 
         {humanClaimOptions.includes('hu') && (
           <ActionMedallion
@@ -251,14 +301,8 @@ export function ActionBar({
       ? tileKindOf(human.drawnTileId)
       : undefined;
 
-  const totalKongChoices =
-    humanLegalActions.canConcealedKongKinds.length +
-    humanLegalActions.canAddedKongKinds.length;
-
   return (
     <div className={FLOATING_RIGHT_CLS}>
-      {drawnKind !== undefined && <TargetTilePill kind={drawnKind} />}
-
       {hasTing && (
         <ActionMedallion
           label="报听"
@@ -267,28 +311,37 @@ export function ActionBar({
           onClick={onEnterTingMode}
         />
       )}
-      {hasSelfDrawHu && (
-        <ActionMedallion
-          label="自摸"
-          variant="crimson"
-          glow
-          onClick={onSelfDrawHu}
-        />
-      )}
+      {hasSelfDrawHu &&
+        (drawnKind !== undefined ? (
+          <PairedTileAction
+            kind={drawnKind}
+            label="自摸"
+            variant="crimson"
+            glow
+            onClick={onSelfDrawHu}
+          />
+        ) : (
+          <ActionMedallion
+            label="自摸"
+            variant="crimson"
+            glow
+            onClick={onSelfDrawHu}
+          />
+        ))}
       {humanLegalActions.canConcealedKongKinds.map((k) => (
-        <ActionMedallion
+        <PairedTileAction
           key={`ck-${k}`}
+          kind={k}
           label="杠"
-          subLabel={totalKongChoices > 1 ? getTileName(k) : undefined}
           variant="gold"
           onClick={() => onConcealedKong(k)}
         />
       ))}
       {humanLegalActions.canAddedKongKinds.map((k) => (
-        <ActionMedallion
+        <PairedTileAction
           key={`ak-${k}`}
+          kind={k}
           label="杠"
-          subLabel={totalKongChoices > 1 ? getTileName(k) : undefined}
           variant="gold"
           onClick={() => onAddedKong(k)}
         />

@@ -161,11 +161,23 @@ class AudioManager {
     );
   }
 
-  public playDealShuffle(): void {
+  public playDiceRoll(): void {
+    if (!this.settings.sfxEnabled) return;
+    this.runWithAudio((ctx) =>
+      this.sfx.playDiceRoll(ctx, this.settings.sfxVolume)
+    );
+  }
+
+  public playTileSort(): void {
     if (!this.settings.sfxEnabled) return;
     this.runWithAudio((ctx) =>
       this.sfx.playDealShuffle(ctx, this.settings.sfxVolume)
     );
+  }
+
+  public playDealShuffle(): void {
+    // 兼容未改动的开局调用点（useMahjongController），开局直接播真实摇骰子音效
+    this.playDiceRoll();
   }
 
   public playTileDraw(): void {

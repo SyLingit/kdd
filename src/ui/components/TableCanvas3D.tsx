@@ -78,7 +78,7 @@ export function TableCanvas3D({
       onTileSwipeDiscard: (id) => callbacksRef.current.onTileSwipeDiscard(id),
       onDealComplete: () => callbacksRef.current.onDealComplete(),
       onDealBatchSound: () => audioManager.playTileDraw(),
-      onDealSortSound: () => audioManager.playDealShuffle(),
+      onDealSortSound: () => audioManager.playTileSort(),
       onRevealVignetteChange: (active) =>
         callbacksRef.current.onRevealVignetteChange?.(active),
       onRevealWinSlam: () => callbacksRef.current.onRevealWinSlam?.(),

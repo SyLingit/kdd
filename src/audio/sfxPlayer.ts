@@ -5,6 +5,7 @@ export type SfxKey =
   | 'select'
   | 'draw'
   | 'deal'
+  | 'dice_roll'
   | 'pong'
   | 'kong'
   | 'ting'
@@ -19,6 +20,7 @@ const ALL_SFX_KEYS: readonly SfxKey[] = [
   'select',
   'draw',
   'deal',
+  'dice_roll',
   'pong',
   'kong',
   'ting',
@@ -166,6 +168,10 @@ export class MahjongSfxPlayer {
 
   public playDealShuffle(ctx: AudioContext, volume: number): void {
     this.playKey(ctx, 'deal', volume, { gainScale: 0.95 });
+  }
+
+  public playDiceRoll(ctx: AudioContext, volume: number): void {
+    this.playKey(ctx, 'dice_roll', volume, { rateJitter: 0.03, gainScale: 1.0 });
   }
 
   public playTingSlam(ctx: AudioContext, volume: number): void {
