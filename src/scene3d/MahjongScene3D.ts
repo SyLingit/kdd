@@ -22,6 +22,7 @@ import {
   TILE_D,
   TILE_H,
   TILE_W,
+  attachSameTileGlowOverlay,
   createTileMesh,
   disposeSharedTileResources,
 } from './tileGeometry.ts';
@@ -78,6 +79,13 @@ interface RevealTileEntry {
   isWinTile: boolean;
   isSelfDrawWin: boolean;
   winRing: THREE.Mesh | null;
+}
+
+interface PublicHighlightEntry {
+  kind: TileKind;
+  overlay: THREE.Mesh;
+  holder: THREE.Object3D;
+  baseY: number;
 }
 
 export type SeatScreenAnchors = Record<SeatIndex, { x: number; y: number }>;
@@ -137,6 +145,11 @@ export class MahjongScene3D {
     opacity: 0.9,
   });
   private selectedTileId: TileId | null = null;
+  private inspectTileKind: TileKind | null = null;
+  private lastHighlightedKind: TileKind | null = null;
+  private riverHighlightEntries: PublicHighlightEntry[] = [];
+  private opponentMeldHighlightEntries: PublicHighlightEntry[] = [];
+  private humanMeldHighlightEntries: PublicHighlightEntry[] = [];
   private hoveredTileId: TileId | null = null;
 
   // 相机控制（锁定与 table-bg.jpg object-cover 一致的透视标定）
@@ -148,7 +161,12 @@ export class MahjongScene3D {
   // 指针交互
   private raycaster = new THREE.Raycaster();
   private pointerNdc = new THREE.Vector2();
-  private pointerDownPos: { x: number; y: number; tileId: TileId | null } | null = null;
+  private pointerDownPos: {
+    x: number;
+    y: number;
+    tileId: TileId | null;
+    inspectTileId: TileId | null;
+  } | null = null;
 
   private rafId = 0;
   private clock = new THREE.Clock();
@@ -645,6 +663,9 @@ export class MahjongScene3D {
   ): void {
     this.latestGameState = gameState;
     this.selectedTileId = options.selectedTileId;
+    if (options.selectedTileId !== null) {
+      this.inspectTileKind = null;
+    }
     this.currentDealOptions = {
       selectedTileId: options.selectedTileId,
       isTingSelectMode: options.isTingSelectMode,
@@ -677,6 +698,11 @@ export class MahjongScene3D {
       this.lastRiversSig = '';
       this.lastOpponentsSig = '';
       this.humanMeldsGroup.clear();
+      this.riverHighlightEntries = [];
+      this.opponentMeldHighlightEntries = [];
+      this.humanMeldHighlightEntries = [];
+      this.inspectTileKind = null;
+      this.lastHighlightedKind = null;
       this.lastHumanMeldsSig = '__dirty__';
       this.lastHumanHandLayoutSig = '';
       this.lastDealingWallHead = -1;
@@ -765,6 +791,10 @@ export class MahjongScene3D {
     this.syncOpponents(gameState, null);
     this.syncHumanMelds(gameState);
     this.syncHumanHand(gameState, options, null);
+    if (isRoundEnded) {
+      this.inspectTileKind = null;
+    }
+    this.updateSameTileHighlights(false);
 
     // 进入终局且本局尚未播过演出时，启动 4 拍定格与推牌亮牌（回到牌桌绝不重播）
     if (isRoundEnded && gameState.roundNumber !== this.lastRevealRoundKey) {
@@ -1107,6 +1137,7 @@ export class MahjongScene3D {
     this.lastRiversSig = riverSig;
 
     this.riversGroup.clear();
+    this.riverHighlightEntries = [];
     this.lastDiscardTargetPos = null;
     this.flyingDiscard = null;
 
@@ -1159,6 +1190,16 @@ export class MahjongScene3D {
         holder.add(mesh);
         this.riversGroup.add(holder);
 
+        if (!rec.isTingDiscard) {
+          const overlay = attachSameTileGlowOverlay(mesh);
+          this.riverHighlightEntries.push({
+            kind: rec.kind,
+            overlay,
+            holder,
+            baseY: TILE_D * riverScale * 0.5,
+          });
+        }
+
         if (rec.tileId === animateNewDiscardId) {
           const targetPos = holder.position.clone();
           const startPos = seatLaunchOrigin[s as SeatIndex].clone();
@@ -1197,6 +1238,7 @@ export class MahjongScene3D {
     } else {
       this.lastDiscardMarker.visible = false;
     }
+    this.updateSameTileHighlights(true);
   }
 
   private syncOpponents(
@@ -1220,6 +1262,7 @@ export class MahjongScene3D {
     this.lastOpponentsSig = sig;
 
     this.opponentsGroup.clear();
+    this.opponentMeldHighlightEntries = [];
     this.revealEntries = this.revealEntries.filter((e) => e.seat === 0);
     this.activeWinRings = this.activeWinRings.filter((r) =>
       this.humanHandGroup.children.includes(r)
@@ -1377,6 +1420,17 @@ export class MahjongScene3D {
           holder.rotation.y = tf.rotY;
           holder.add(tileMesh);
           this.opponentsGroup.add(holder);
+
+          // 公平信息边界：仅高亮对手公开明副露（碰/明杠/补杠），不高亮对手暗杠
+          if (!isConcealed) {
+            const overlay = attachSameTileGlowOverlay(tileMesh);
+            this.opponentMeldHighlightEntries.push({
+              kind: meld.kind,
+              overlay,
+              holder,
+              baseY: y,
+            });
+          }
         }
         meldCursor +=
           (mCount - 1) * oppLayout.meldTileStep +
@@ -1384,6 +1438,7 @@ export class MahjongScene3D {
           oppLayout.meldGroupGap;
       }
     }
+    this.updateSameTileHighlights(true);
   }
 
   private syncHumanMelds(state: GameState): void {
@@ -1408,6 +1463,7 @@ export class MahjongScene3D {
     this.lastHumanMeldsSig = sig;
 
     this.humanMeldsGroup.clear();
+    this.humanMeldHighlightEntries = [];
     if (p0.melds.length === 0) return;
 
     const layout = this.computeHumanRowLayout(p0, handCount, hasDrawnGap);
@@ -1431,12 +1487,49 @@ export class MahjongScene3D {
           layout.rowZ
         );
         this.humanMeldsGroup.add(mesh);
+
+        if (!faceDown) {
+          const overlay = attachSameTileGlowOverlay(mesh);
+          this.humanMeldHighlightEntries.push({
+            kind: meld.kind,
+            overlay,
+            holder: mesh,
+            baseY: y,
+          });
+        }
       }
       cursorX +=
         (mCount - 1) * layout.meldTileStep +
         TILE_W * layout.meldScale +
         layout.meldGroupGap;
     }
+    this.updateSameTileHighlights(true);
+  }
+
+  private updateSameTileHighlights(force = false): void {
+    const isEnded =
+      this.latestGameState?.phase === 'round_over' ||
+      this.latestGameState?.phase === 'match_over';
+    const targetKind: TileKind | null =
+      isEnded || this.director.isDealing()
+        ? null
+        : this.selectedTileId !== null
+          ? tileKindOf(this.selectedTileId)
+          : this.inspectTileKind;
+
+    if (!force && targetKind === this.lastHighlightedKind) return;
+    this.lastHighlightedKind = targetKind;
+
+    const applyList = (list: PublicHighlightEntry[]) => {
+      for (const entry of list) {
+        const match = targetKind !== null && entry.kind === targetKind;
+        entry.overlay.visible = match;
+        entry.holder.position.y = entry.baseY + (match ? 0.035 : 0);
+      }
+    };
+    applyList(this.riverHighlightEntries);
+    applyList(this.opponentMeldHighlightEntries);
+    applyList(this.humanMeldHighlightEntries);
   }
 
   private syncHumanHand(
@@ -1723,6 +1816,7 @@ export class MahjongScene3D {
       x: e.clientX,
       y: e.clientY,
       tileId: picked && !picked.disabled ? picked.tileId : null,
+      inspectTileId: picked && picked.disabled ? picked.tileId : null,
     };
   };
 
@@ -1731,18 +1825,35 @@ export class MahjongScene3D {
     const down = this.pointerDownPos;
     this.pointerDownPos = null;
 
-    if (down.tileId === null) return;
+    if (down.tileId !== null) {
+      const dy = down.y - e.clientY;
+      const dx = Math.abs(e.clientX - down.x);
+      if (dy > 26 && dx < 60) {
+        this.callbacks.onTileSwipeDiscard(down.tileId);
+        return;
+      }
 
-    const dy = down.y - e.clientY;
-    const dx = Math.abs(e.clientX - down.x);
-    if (dy > 26 && dx < 60) {
-      this.callbacks.onTileSwipeDiscard(down.tileId);
+      const picked = this.pickHandTile(e.clientX, e.clientY);
+      if (picked && picked.tileId === down.tileId && !picked.disabled) {
+        this.callbacks.onTileClick(down.tileId);
+      }
       return;
     }
 
-    const picked = this.pickHandTile(e.clientX, e.clientY);
-    if (picked && picked.tileId === down.tileId && !picked.disabled) {
-      this.callbacks.onTileClick(down.tileId);
+    // 非自己回合轻点手牌：临时查同张高亮（不影响出牌）；点空桌面取消
+    if (down.inspectTileId !== null) {
+      const picked = this.pickHandTile(e.clientX, e.clientY);
+      if (picked && picked.tileId === down.inspectTileId) {
+        const k = tileKindOf(down.inspectTileId);
+        this.inspectTileKind = this.inspectTileKind === k ? null : k;
+        this.updateSameTileHighlights(false);
+      }
+      return;
+    }
+
+    if (this.inspectTileKind !== null) {
+      this.inspectTileKind = null;
+      this.updateSameTileHighlights(false);
     }
   };
 
@@ -1955,6 +2066,9 @@ export class MahjongScene3D {
     el.removeEventListener('pointerup', this.onPointerUp);
     el.removeEventListener('pointercancel', this.onPointerCancel);
 
+    this.riverHighlightEntries = [];
+    this.opponentMeldHighlightEntries = [];
+    this.humanMeldHighlightEntries = [];
     this.director.dispose();
     this.compassTexture.dispose();
     this.hitGeo.dispose();

@@ -146,7 +146,7 @@ function TargetTilePill({ kind }: { kind: TileKind }) {
 }
 
 const FLOATING_RIGHT_CLS =
-  'pointer-events-auto fixed right-3 sm:right-6 bottom-[clamp(92px,26.5dvh,235px)] [@media(max-height:500px)]:bottom-[clamp(78px,21.5dvh,106px)] z-25 flex items-center gap-2 sm:gap-2.5 animate-modal-pop';
+  'pointer-events-auto fixed right-[23vw] [@media(max-aspect-ratio:4/3)]:right-[10vw] bottom-[clamp(92px,26.5dvh,235px)] [@media(max-height:500px)]:bottom-[clamp(78px,21.5dvh,106px)] z-25 flex items-center gap-2 sm:gap-2.5 animate-modal-pop';
 
 export function ActionBar({
   gameState,

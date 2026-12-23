@@ -20,6 +20,8 @@ interface SharedAssets {
   jadeMat: THREE.MeshStandardMaterial;
   jadeDimMat: THREE.MeshStandardMaterial;
   goldHighlightMat: THREE.MeshStandardMaterial;
+  sameTileGlowGeo: THREE.ShapeGeometry;
+  sameTileGlowMat: THREE.MeshBasicMaterial;
   tingBadgeMat: THREE.SpriteMaterial;
 }
 
@@ -98,6 +100,13 @@ function getSharedAssets(): SharedAssets {
     roughness: 0.25,
     metalness: 0.7,
   });
+  const sameTileGlowGeo = new THREE.ShapeGeometry(shape, 6);
+  const sameTileGlowMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+  });
   const tingBadgeMat = new THREE.SpriteMaterial({
     map: getTingBadgeTexture(),
     depthTest: false,
@@ -114,6 +123,8 @@ function getSharedAssets(): SharedAssets {
     jadeMat,
     jadeDimMat,
     goldHighlightMat,
+    sameTileGlowGeo,
+    sameTileGlowMat,
     tingBadgeMat,
   };
   return shared;
@@ -233,6 +244,19 @@ export function getHighlightRimMaterial(): THREE.MeshStandardMaterial {
   return getSharedAssets().goldHighlightMat;
 }
 
+/**
+ * 为公开明牌叠加无边框的淡天青柔光覆层（默认隐藏，点选同牌时零重建切换显隐）
+ */
+export function attachSameTileGlowOverlay(tileMesh: THREE.Group): THREE.Mesh {
+  const assets = getSharedAssets();
+  const overlay = new THREE.Mesh(assets.sameTileGlowGeo, assets.sameTileGlowMat);
+  overlay.position.z = 0.278;
+  overlay.visible = false;
+  overlay.renderOrder = 5;
+  tileMesh.add(overlay);
+  return overlay;
+}
+
 export function disposeSharedTileResources(): void {
   if (shared) {
     shared.ivoryGeo.dispose();
@@ -244,6 +268,8 @@ export function disposeSharedTileResources(): void {
     shared.jadeMat.dispose();
     shared.jadeDimMat.dispose();
     shared.goldHighlightMat.dispose();
+    shared.sameTileGlowGeo.dispose();
+    shared.sameTileGlowMat.dispose();
     shared.tingBadgeMat.dispose();
     shared = null;
   }
