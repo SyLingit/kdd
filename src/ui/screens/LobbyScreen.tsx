@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import lobbyBg from '../../assets/images/lobby-bg.jpg';
 import { audioManager } from '../../audio/audioManager.ts';
-import type { MatchRulesConfig } from '../../engine/types.ts';
 import type { CameraPreset } from '../../scene3d/MahjongScene3D.ts';
 import type {
   AllSeatCareerStats,
@@ -38,7 +37,7 @@ interface LobbyScreenProps {
   cameraPreset: CameraPreset;
   onChangeSpeed: (s: PlaySpeed) => void;
   onChangeCameraPreset: (p: CameraPreset) => void;
-  onStartMatch: (circles: 1 | 2 | 4 | null, rules: MatchRulesConfig) => void;
+  onStartMatch: (preferences: MatchPreferences) => void;
   onResumeMatch: () => void;
   onUpdateHumanName: (rawName: string) => string;
   onResetAllScores: (initialAmount: number) => void;
@@ -232,9 +231,9 @@ export function LobbyScreen({
           savedMatch={savedMatch}
           onChangeSpeed={onChangeSpeed}
           onOpenScoreReset={() => setShowScoreReset(true)}
-          onConfirmStart={(circles, rules) => {
+          onConfirmStart={(preferences) => {
             setShowNewMatch(false);
-            onStartMatch(circles, rules);
+            onStartMatch(preferences);
           }}
           onClose={() => setShowNewMatch(false)}
         />

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { audioManager } from '../../audio/audioManager.ts';
+import { AI_DIFFICULTIES, type AiDifficulty } from '../../engine/aiDifficulty.ts';
 import {
   type AdditiveBonusConfig,
   type AdditiveBonusValue,
@@ -8,6 +9,7 @@ import {
 } from '../../engine/types.ts';
 import type { MatchPreferences, PlayerLedger, SavedMatchSnapshot } from '../../storage/persistence.ts';
 import { SEAT_PROFILES } from '../constants/players.ts';
+import { AI_DIFFICULTY_ENABLED } from '../constants/opponentAi.ts';
 import type { PlaySpeed } from '../hooks/useMahjongController.ts';
 
 interface NewMatchModalProps {
@@ -17,11 +19,12 @@ interface NewMatchModalProps {
   savedMatch: SavedMatchSnapshot | null;
   onChangeSpeed: (s: PlaySpeed) => void;
   onOpenScoreReset: () => void;
-  onConfirmStart: (circles: 1 | 2 | 4 | null, rules: MatchRulesConfig) => void;
+  onConfirmStart: (preferences: MatchPreferences) => void;
   onClose: () => void;
 }
 
 const BONUS_VALUES: readonly AdditiveBonusValue[] = [20, 40, 60, 80];
+const DIFFICULTIES = Object.keys(AI_DIFFICULTIES) as AiDifficulty[];
 
 const ADDITIVE_PATTERN_FIELDS: Array<{
   key: keyof AdditiveBonusConfig;
@@ -45,6 +48,7 @@ export function NewMatchModal({
   onClose,
 }: NewMatchModalProps) {
   const [circles, setCircles] = useState<1 | 2 | 4 | null>(initialPrefs.targetCircles);
+  const [aiDifficulty, setAiDifficulty] = useState(initialPrefs.aiDifficulty);
   const [rules, setRules] = useState<MatchRulesConfig>(() => ({
     ...initialPrefs.rules,
     additiveBonuses: { ...initialPrefs.rules.additiveBonuses },
@@ -76,14 +80,14 @@ export function NewMatchModal({
       setConfirmOverwrite(true);
       return;
     }
-    onConfirmStart(circles, rules);
+    onConfirmStart({ targetCircles: circles, rules, aiDifficulty });
   };
 
   return (
     <div className="fixed inset-0 z-40 bg-[#2b1f10]/45 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
       <div className="tea-modal-panel rounded-2xl w-full max-w-2xl max-h-[92dvh] [@media(max-height:500px)]:max-h-[96dvh] flex flex-col overflow-hidden animate-modal-pop">
         {/* 头部 */}
-        <div className="shrink-0 px-4 py-2.5 flex items-center justify-between tea-modal-header">
+        <div className="shrink-0 px-4 py-2.5 [@media(max-height:500px)]:py-1.5 flex items-center justify-between tea-modal-header">
           <h2 className="text-base sm:text-lg font-black text-[#422a10]">
             开局配置 · 自定义房规
           </h2>
@@ -103,7 +107,7 @@ export function NewMatchModal({
         <div className="flex-1 min-h-0 overflow-y-auto tea-scroll p-3 sm:p-4 [@media(max-height:500px)]:p-2.5 space-y-3 [@media(max-height:500px)]:space-y-2 text-xs sm:text-sm">
           {/* 1. 圈数与 AI 节奏 */}
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-            <div className="sm:col-span-8 rounded-xl tea-card p-2.5 space-y-1.5">
+            <div className="sm:col-span-8 rounded-xl tea-card p-2.5 [@media(max-height:500px)]:py-2 space-y-1.5">
               <div className="text-[11px] font-black text-[#462d13]">对局圈数</div>
               <div className="grid grid-cols-4 gap-1.5">
                 {circleOptions.map((opt) => {
@@ -130,7 +134,7 @@ export function NewMatchModal({
               </div>
             </div>
 
-            <div className="sm:col-span-4 rounded-xl tea-card p-2.5 space-y-1.5">
+            <div className="sm:col-span-4 rounded-xl tea-card p-2.5 [@media(max-height:500px)]:py-2 space-y-1.5">
               <div className="text-[11px] font-black text-[#462d13]">AI 出牌节奏</div>
               <div className="grid grid-cols-3 gap-1">
                 {(['slow', 'normal', 'fast'] as const).map((sp) => (
@@ -153,6 +157,33 @@ export function NewMatchModal({
               </div>
             </div>
           </div>
+
+          {AI_DIFFICULTY_ENABLED && (
+            <div className="rounded-xl tea-card px-3 py-2 flex items-center gap-3 [@media(max-height:500px)]:py-1.5">
+              <span id="opponent-difficulty" className="text-xs font-black text-[#462d13] shrink-0">对手难度</span>
+              <div role="radiogroup" aria-labelledby="opponent-difficulty"
+                className="flex-1 grid grid-cols-3 gap-1 bg-[#e5d8bf] p-0.5 rounded-full">
+                {DIFFICULTIES.map(level => (
+                  <label key={level} className="relative cursor-pointer">
+                    <input
+                      type="radio"
+                      name="aiDifficulty"
+                      value={level}
+                      checked={aiDifficulty === level}
+                      onChange={() => {
+                        audioManager.playUiClick();
+                        setAiDifficulty(level);
+                      }}
+                      className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    />
+                    <span className="block rounded-full py-2 text-center text-xs font-bold text-[#533c22] transition-colors peer-hover:bg-[#f1e6ce] peer-checked:bg-[#207e55] peer-checked:text-white peer-checked:shadow-sm peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#8a5514]">
+                      {AI_DIFFICULTIES[level]}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* 2. 连庄开关 & 听前点杠开关 */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -354,19 +385,15 @@ export function NewMatchModal({
               重置/调整积分
             </button>
           </div>
-
-          {confirmOverwrite && savedMatch && (
-            <div className="rounded-xl bg-rose-50 border border-rose-300 px-3 py-2 text-xs text-rose-800 flex items-center justify-between gap-2">
-              <span>
-                当前存在未打完存档（第 {savedMatch.gameState.circleNumber} 圈·第{' '}
-                {savedMatch.gameState.roundNumber} 局），开新局将覆盖该进度，确定继续？
-              </span>
-            </div>
-          )}
         </div>
 
         {/* 底部操作 */}
-        <div className="shrink-0 px-4 py-2.5 border-t border-[#cbb082]/55 flex items-center justify-end gap-2.5 bg-[#efe4ce]/90">
+        {confirmOverwrite && savedMatch && (
+          <div role="alert" className="shrink-0 bg-rose-50 border-t border-rose-300 px-4 py-1.5 text-xs text-rose-800">
+            开新局将覆盖第 {savedMatch.gameState.circleNumber} 圈第 {savedMatch.gameState.roundNumber} 局的存档，确定继续？
+          </div>
+        )}
+        <div className="shrink-0 px-4 py-2.5 [@media(max-height:500px)]:py-2 border-t border-[#cbb082]/55 flex items-center justify-end gap-2.5 bg-[#efe4ce]/90">
           <button
             type="button"
             onClick={() => {

@@ -1,3 +1,5 @@
+import type { AiDifficulty } from './aiDifficulty.ts';
+
 /** 牌种编号：0-8 万，9-17 筒，18-26 条，27-33 东/南/西/北/中/发/白 */
 export type TileKind = number;
 
@@ -26,6 +28,8 @@ export interface Meld {
 }
 
 export interface DiscardRecord {
+  /** 本局第几次舍牌。旧断点中缺失时不推测跨席先后。 */
+  turn?: number;
   tileId: TileId;
   kind: TileKind;
   /** 报听时打出的扣牌，倒扣在牌河，不可被他家碰、杠、胡 */
@@ -149,6 +153,8 @@ export interface RoundResult {
 }
 
 export interface MatchConfig {
+  /** 同一场三名对手共用，出牌速度由界面单独管理。 */
+  aiDifficulty?: AiDifficulty;
   /** 目标圈数：1/2/4 圈，null 表示无限局 */
   targetCircles: 1 | 2 | 4 | null;
   seed?: number;
@@ -229,6 +235,7 @@ export interface LegalTurnActions {
 
 export interface GameState {
   config: {
+    aiDifficulty: AiDifficulty;
     targetCircles: 1 | 2 | 4 | null;
     seed: number;
     humanSeat: SeatIndex | null;

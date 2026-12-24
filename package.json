@@ -9,6 +9,9 @@
     "preview": "vite preview",
     "preview:host": "vite preview --host --port 4173",
     "test": "vitest run",
+    "ai:baseline": "node scripts/ai-benchmark.mjs baseline",
+    "ai:compare": "node scripts/ai-benchmark.mjs compare",
+    "ai:styles": "node scripts/ai-benchmark.mjs styles",
     "test:stress": "vitest run tests/stress.test.ts"
   },
   "dependencies": {

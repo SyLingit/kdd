@@ -1,3 +1,4 @@
+import { normalizeAiDifficulty } from './aiDifficulty.ts';
 import {
   canKongAfterTing,
   evaluateWin,
@@ -95,6 +96,7 @@ export function createMatch(config: MatchConfig): GameState {
 
   const state: GameState = {
     config: {
+      aiDifficulty: normalizeAiDifficulty(config.aiDifficulty),
       targetCircles: config.targetCircles,
       seed,
       humanSeat,
@@ -275,7 +277,7 @@ export function getLegalTurnActions(
 
     const canSelfDrawHu =
       canWinBySelfDraw(drawnKind) &&
-      evaluateWin(counts, player.melds, drawnKind, true) !== null;
+      evaluateWin(counts, player.melds, drawnKind, true, state.config.rules) !== null;
 
     return {
       canDiscardTileIds: [drawnId],
@@ -553,6 +555,7 @@ function executeDiscard(
     player.isTing = true;
     player.tingAnalysis = analysis;
     player.discards.push({
+      turn: state.turnCount,
       tileId,
       kind,
       isTingDiscard: true,
@@ -565,6 +568,7 @@ function executeDiscard(
   }
 
   player.discards.push({
+    turn: state.turnCount,
     tileId,
     kind,
     isTingDiscard: false,
@@ -594,7 +598,7 @@ function openClaimWindowOrAdvance(
     if (p.isTing && canWinByDiscard(kind)) {
       const testCounts = counts.slice();
       testCounts[kind] = (testCounts[kind] ?? 0) + 1;
-      if (evaluateWin(testCounts, p.melds, kind, false) !== null) {
+      if (evaluateWin(testCounts, p.melds, kind, false, state.config.rules) !== null) {
         opts.push('hu');
       }
     }
@@ -856,7 +860,7 @@ function executeAddedKongAttempt(
       if (!p.isTing) continue;
       const counts = countTiles(p.hand);
       counts[kind] = (counts[kind] ?? 0) + 1;
-      if (evaluateWin(counts, p.melds, kind, false) !== null) {
+      if (evaluateWin(counts, p.melds, kind, false, state.config.rules) !== null) {
         eligibleSeats.push(s);
       }
     }
@@ -988,7 +992,7 @@ function giveDrawnTileAndCheckAutoHu(
     const kind = tileKindOf(tileId);
     if (canWinBySelfDraw(kind)) {
       const counts = countTiles(player.hand);
-      const winEval = evaluateWin(counts, player.melds, kind, true);
+      const winEval = evaluateWin(counts, player.melds, kind, true, state.config.rules);
       if (winEval !== null) {
         finishRoundByHu(state, {
           winnerSeat: seat,
@@ -1046,7 +1050,7 @@ function finishRoundByHu(
     counts[winTile] = (counts[winTile] ?? 0) + 1;
   }
 
-  const winEval = evaluateWin(counts, winner.melds, winTile, isSelfDraw);
+  const winEval = evaluateWin(counts, winner.melds, winTile, isSelfDraw, state.config.rules);
   if (!winEval) {
     throw new Error('结算胡牌时未通过牌型或扣点校验');
   }
@@ -1215,7 +1219,7 @@ export function getRemainingTileCountsForSeat(
       remaining[d.kind] = Math.max(0, (remaining[d.kind] ?? 0) - 1);
     }
     for (const m of p.melds) {
-      // 他家暗杠不公开牌面，对己方视角视为未知余张（不扣减）
+      // 他家暗杠的亮牌只供打法参考，报听和听后杠仍按本地规则保留余张。
       if (m.type === 'concealed_kong' && p.seat !== viewerSeat) continue;
       const dec = m.type === 'pong' ? 3 : 4;
       remaining[m.kind] = Math.max(0, (remaining[m.kind] ?? 0) - dec);

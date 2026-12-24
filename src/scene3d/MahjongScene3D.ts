@@ -258,6 +258,8 @@ export class MahjongScene3D {
     this.setupTableAndCompass();
 
     this.director = new SceneAnimationDirector(this.maxAnisotropy, {
+      onDiceRoll: (speed, progress) => audioManager.playDiceRoll(speed, progress),
+      onDiceStop: () => audioManager.stopDiceRoll(),
       onDealBatchTake: () => {
         this.callbacks.onDealBatchSound?.();
       },
@@ -561,7 +563,7 @@ export class MahjongScene3D {
   }
 
   public setPlaySpeed(speed: PlaySpeedKey): void {
-    this.director.setSpeed(speed);
+    this.director.setSpeed(speed, this.clock.elapsedTime);
   }
 
   public skipDealing(): void {

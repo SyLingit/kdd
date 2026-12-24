@@ -1,4 +1,7 @@
 import {
+  DEFAULT_AI_DIFFICULTY,
+  normalizeAiDifficulty,
+  type AiDifficulty,
   type GameState,
   type MatchRulesConfig,
   type PatternKey,
@@ -27,6 +30,7 @@ export const STORAGE_KEYS = {
 
 export interface MatchPreferences {
   targetCircles: 1 | 2 | 4 | null;
+  aiDifficulty: AiDifficulty;
   rules: MatchRulesConfig;
 }
 
@@ -186,6 +190,7 @@ export function normalizeRulesConfig(input?: Partial<MatchRulesConfig> | null): 
 export function createDefaultMatchPreferences(): MatchPreferences {
   return {
     targetCircles: 2,
+    aiDifficulty: DEFAULT_AI_DIFFICULTY,
     rules: createDefaultMatchRules(),
   };
 }
@@ -203,6 +208,7 @@ export function loadMatchPreferences(storage?: Storage | null): MatchPreferences
       : def.targetCircles;
   return {
     targetCircles: tc,
+    aiDifficulty: normalizeAiDifficulty(raw.aiDifficulty),
     rules: normalizeRulesConfig(raw.rules),
   };
 }
@@ -532,11 +538,12 @@ export function loadSavedMatch(storage?: Storage | null): SavedMatchSnapshot | n
     return null;
   }
 
-  // 安全补齐房规配置以兼容结构字段
+  // 本场难度独立于下次开局偏好，旧断点缺字段时按进阶恢复。
   const normalizedState: GameState = {
     ...gs,
     config: {
       ...gs.config,
+      aiDifficulty: normalizeAiDifficulty(gs.config?.aiDifficulty),
       rules: normalizeRulesConfig(gs.config?.rules),
     },
   };

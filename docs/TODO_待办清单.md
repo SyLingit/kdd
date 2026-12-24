@@ -8,13 +8,13 @@
 
 > **触发时机**：待 Codex 完成并提交 v2.6 AI 升级后统一联调处理。
 
-- [ ] **`src/audio/audioManager.ts`**：将 AI 胡牌/自摸语音播完后到触发特效/推牌的停顿从 `1000ms` 调整为 **`500ms`（0.5s）**。
-- [ ] **`src/audio/audioManager.ts` + `src/audio/voicePlayer.ts`**：解决「玩家刚出牌 → 下家秒自摸抢话」问题：
+- [x] **`src/audio/audioManager.ts`**：将 AI 胡牌/自摸语音播完后到触发特效/推牌的停顿从 `1000ms` 调整为 **`500ms`（0.5s）**。
+- [x] **`src/audio/audioManager.ts` + `src/audio/voicePlayer.ts`**：解决「玩家刚出牌 → 下家秒自摸抢话」问题：
   - 记录玩家刚出牌的时间戳与语音播放状态；
   - 若 AI 在玩家出牌后立即胡/自摸，不打断玩家正在播放的报牌语音；
   - 等玩家报牌自然说完并留约 `150ms` 喘息间隔（距出牌至少 `550ms`、最长 `900ms` 兜底），再播下家「自摸」语音 → 停 `0.5s` → 触发书法特效与 3D 推牌。
-- [ ] **`src/scene3d/SceneAnimationDirector.ts`**：将 `revealHolding` 兜底上限从 `3.2s` 放宽至 **`4.0s`**，避免前置等待报牌 + AI 语音期间提前释放推牌动画。
-- [ ] **`src/ui/screens/TableScreen.tsx`**（Codex 保护文件，合入时顺手改 2 处）：
+- [x] **`src/scene3d/SceneAnimationDirector.ts`**：将 `revealHolding` 兜底上限从 `3.2s` 放宽至 **`4.0s`**，避免前置等待报牌 + AI 语音期间提前释放推牌动画。
+- [x] **`src/ui/screens/TableScreen.tsx`**（Codex 保护文件，合入时顺手改 2 处）：
   - `safetyTimer` 从 `3600ms` 调整为 **`6500ms`**，防止慢/中速下书法特效未播完就被提前弹出结算框；
   - 全屏「轻点任意处跳过」遮罩增加防误触保护：仅当 `!audioManager.isAiHuCuePending()` 且特效已展示至少 `600ms`（提示出现后）才允许点击跳过，避免出牌后的余触在 `0.1s` 内直接吞掉特效。
 
@@ -22,9 +22,9 @@
 
 ## 二、Codex v2.6 AI 升级技术评审
 
-- [ ] **评审基线**：`ba1df81`（排除我们独立的 UI/音效提交：`6f8d6f4`、`4923409`、`aee2c9f` 及后续独立提交）。
-- [ ] **评审依据**：[山西扣点麻将_AI对手升级方案_D.md](./山西扣点麻将_AI对手升级方案_D.md)。
-- [ ] **重点检查**：
+- [x] **评审基线**：`ba1df81`（排除我们独立的 UI/音效提交：`6f8d6f4`、`4923409`、`aee2c9f` 及后续独立提交）。
+- [x] **评审依据**：[山西扣点麻将_AI对手升级方案_D.md](./山西扣点麻将_AI对手升级方案_D.md)。
+- [x] **重点检查**：
   - AI 策略质量、信息公平性（不偷看暗牌/牌墙）；
   - 非 AI 业务模块（规则引擎、计分结算、存档兼容、UI 流程）零回归；
   - 联调合入上面第一部分的终局音效与 `TableScreen.tsx` 两处改动。

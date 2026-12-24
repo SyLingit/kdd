@@ -176,6 +176,8 @@ export interface DealingFrameSnapshot {
 }
 
 export interface DirectorCallbacks {
+  onDiceRoll: (speed: PlaySpeedKey, progress: number) => void;
+  onDiceStop: () => void;
   onDealBatchTake: (seat: SeatIndex, count: number) => void;
   onDealSortStart: () => void;
   onDealComplete: () => void;
@@ -209,6 +211,7 @@ export class SceneAnimationDirector {
   // 开局抓牌状态
   private dealingActive = false;
   private dealStartElapsed = 0;
+  private rollingSpeed: PlaySpeedKey | null = null;
   private dealOpening: DiceOpeningResult | null = null;
   private dealSteps: DealBatchStep[] = [];
   private dealHumanKinds: TileKind[] = [];
@@ -289,8 +292,20 @@ export class SceneAnimationDirector {
     this.diceGroup.visible = false;
   }
 
-  public setSpeed(speed: PlaySpeedKey): void {
+  public setSpeed(speed: PlaySpeedKey, nowElapsed: number): void {
+    if (speed === this.speedKey) return;
+    if (this.dealingActive) {
+      // 保留当前开局进度，切速只影响此后的时间，避免倒退重播或跳过落骰。
+      const progress = (nowElapsed - this.dealStartElapsed) / SPEED_TIME_SCALE[this.speedKey];
+      this.dealStartElapsed = nowElapsed - progress * SPEED_TIME_SCALE[speed];
+    }
     this.speedKey = speed;
+  }
+
+  private stopDiceRoll(): void {
+    if (!this.rollingSpeed) return;
+    this.rollingSpeed = null;
+    this.callbacks.onDiceStop();
   }
 
   public isDealing(): boolean {
@@ -332,6 +347,7 @@ export class SceneAnimationDirector {
     humanUnsortedKinds: TileKind[],
     nowElapsed: number
   ): void {
+    this.stopDiceRoll();
     this.clearFlyingTiles();
     this.dealOpening = opening;
     this.lastDiceValues = [opening.d1, opening.d2];
@@ -402,6 +418,7 @@ export class SceneAnimationDirector {
 
   public skipDealing(): void {
     if (!this.dealingActive) return;
+    this.stopDiceRoll();
     this.dealingActive = false;
     this.clearFlyingTiles();
     this.headTaken = 53;
@@ -685,7 +702,7 @@ export class SceneAnimationDirector {
     if (!this.revealActive || !this.revealConfig) return null;
 
     if (this.revealHolding) {
-      if (nowElapsed - this.revealHoldStartedAt > 3.2) {
+      if (nowElapsed - this.revealHoldStartedAt > 4.0) {
         this.revealHolding = false;
         this.revealStartElapsed = nowElapsed;
       } else {
@@ -816,6 +833,10 @@ export class SceneAnimationDirector {
       this.settleDice(this.dealOpening);
     } else if (baseT < 0.90) {
       const du = (baseT - 0.15) / 0.75;
+      if (this.rollingSpeed !== this.speedKey) {
+        this.rollingSpeed = this.speedKey;
+        this.callbacks.onDiceRoll(this.speedKey, du);
+      }
       for (let i = 0; i < 2; i++) {
         const val = this.lastDiceValues[i]!;
         const [rx, ry, rz] = DICE_TOP_EULER[val] ?? [0, 0, 0];
@@ -848,6 +869,7 @@ export class SceneAnimationDirector {
         );
       }
     } else {
+      this.stopDiceRoll();
       this.settleDice(this.dealOpening);
     }
 
@@ -911,6 +933,7 @@ export class SceneAnimationDirector {
   }
 
   public dispose(): void {
+    this.stopDiceRoll();
     this.clearFlyingTiles();
     this.clearReveal();
     this.revealRingGeo.dispose();

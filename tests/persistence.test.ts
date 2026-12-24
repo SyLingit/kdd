@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createMatch } from '../src/engine/index.ts';
+import { createMatch, runFullRoundWithAi, startNextRound } from '../src/engine/index.ts';
+import { opponentAi } from '../src/ui/constants/opponentAi.ts';
 import {
   DEFAULT_PLAYER_NAME,
   MAX_PLAYER_NAME_LENGTH,
@@ -9,6 +10,7 @@ import {
   appendRecentRound,
   applyRoundToSeatCareerStats,
   clearSavedMatch,
+  createDefaultMatchPreferences,
   createDefaultAllSeatCareerStats,
   loadMatchPreferences,
   loadPlayerLedger,
@@ -122,6 +124,45 @@ describe('2.0 本地持久化存储层（账本 / 存档 / 32把历史 / 四家�
     store.setItem(STORAGE_KEYS.savedMatch, '{bad json');
     expect(loadSavedMatch(store)).toBeNull();
     clearSavedMatch(store);
+  });
+
+  it.each([undefined, 'master', 'fast', null])('v2 偏好和断点缺少或含未知难度 %s 时回退进阶', value => {
+    const store = createMemoryStorage();
+    expect(loadMatchPreferences(store).aiDifficulty).toBe('advanced');
+    const game = createMatch({ seed: 905, targetCircles: null, initialScores: [208, 192, 200, 200] });
+    expect(game.config.aiDifficulty).toBe('advanced');
+    const prefs = { ...createDefaultMatchPreferences(), targetCircles: 4, aiDifficulty: value };
+    const snapshot = { version: 2, savedAt: 987, lastRecordedRound: 0,
+      gameState: { ...game, config: { ...game.config, aiDifficulty: value } } };
+    store.setItem(STORAGE_KEYS.matchPrefs, JSON.stringify(prefs));
+    store.setItem(STORAGE_KEYS.savedMatch, JSON.stringify(snapshot));
+    expect(loadMatchPreferences(store)).toEqual({ ...prefs, aiDifficulty: 'advanced' });
+    saveMatchPreferences({ ...createDefaultMatchPreferences(), aiDifficulty: 'expert' }, store);
+    expect(loadSavedMatch(store)).toEqual({ ...snapshot, gameState: game });
+    expect(store.getItem(STORAGE_KEYS.savedMatch)).toBe(JSON.stringify(snapshot));
+  });
+
+  it.each(['casual', 'advanced', 'expert'] as const)('%s 续局和下一把使用本场难度，独立于开局偏好', aiDifficulty => {
+    const store = createMemoryStorage();
+    const game = createMatch({ aiDifficulty, seed: 913, targetCircles: null, humanSeat: null, autoStepTing: false });
+    saveSavedMatch({ version: 2, savedAt: 100, lastRecordedRound: 0, gameState: game }, store);
+    const nextDifficulty = aiDifficulty === 'expert' ? 'casual' : 'expert';
+    saveMatchPreferences({ ...createDefaultMatchPreferences(), aiDifficulty: nextDifficulty }, store);
+    const resumed = loadSavedMatch(store)!.gameState;
+    expect(resumed).toEqual(game);
+    const seen = new Set<string>();
+    runFullRoundWithAi(resumed, 1000, {
+      ...opponentAi(resumed),
+      onDecision: log => {
+        expect(log.difficulty).toBe(aiDifficulty);
+        seen.add(resumed.phase);
+      },
+    });
+    expect(seen.has('awaiting_turn_action')).toBe(true);
+    expect(seen.has('awaiting_claim')).toBe(true);
+    startNextRound(resumed);
+    expect(opponentAi(resumed).difficulty).toBe(aiDifficulty);
+    expect(loadMatchPreferences(store).aiDifficulty).toBe(nextDifficulty);
   });
 
   it('最近历史战绩：按最新在前保存，最多保留 32 把', () => {
@@ -262,6 +303,7 @@ describe('2.0 本地持久化存储层（账本 / 存档 / 32把历史 / 四家�
     saveMatchPreferences(
       {
         targetCircles: 1,
+        aiDifficulty: 'expert',
         rules: {
           scoringMode: 'additive',
           additiveBonuses: {
@@ -279,6 +321,7 @@ describe('2.0 本地持久化存储层（账本 / 存档 / 32把历史 / 四家�
     );
     const loaded = loadMatchPreferences(store);
     expect(loaded.targetCircles).toBe(1);
+    expect(loaded.aiDifficulty).toBe('expert');
     expect(loaded.rules.scoringMode).toBe('additive');
     expect(loaded.rules.additiveBonuses.luxurySevenPairs).toBe(80);
     expect(loaded.rules.allowDealerStreak).toBe(false);

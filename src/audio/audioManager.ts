@@ -1,4 +1,5 @@
 import type { SeatIndex, TileKind } from '../engine/types.ts';
+import type { PlaySpeedKey } from '../scene3d/SceneAnimationDirector.ts';
 import { MahjongSfxPlayer } from './sfxPlayer.ts';
 import { MahjongVoicePlayer, type VoiceActionKey } from './voicePlayer.ts';
 
@@ -10,6 +11,10 @@ export interface AudioSettings {
 }
 
 const AUDIO_STORAGE_KEY = 'kdd_audio_settings_v1';
+const AI_HU_POST_VOICE_GAP_MS = 500;
+const HUMAN_DISCARD_MIN_LEAD_MS = 550;
+const HUMAN_VOICE_BREATH_MS = 150;
+const HUMAN_DISCARD_MAX_WAIT_MS = 900;
 
 export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   sfxEnabled: true,
@@ -47,6 +52,10 @@ class AudioManager {
   private unlockBound = false;
   private aiHuCueToken = 0;
   private aiHuCueTimer: number | null = null;
+  private aiHuLeadInTimer: number | null = null;
+  private aiHuLeadInCapTimer: number | null = null;
+  private aiHuLeadInUnsub: (() => void) | null = null;
+  private lastHumanDiscardAt = 0;
   private aiHuCuePending = false;
   private aiHuCueListeners = new Set<() => void>();
 
@@ -70,6 +79,18 @@ class AudioManager {
     if (this.aiHuCueTimer !== null && typeof window !== 'undefined') {
       window.clearTimeout(this.aiHuCueTimer);
       this.aiHuCueTimer = null;
+    }
+    if (this.aiHuLeadInTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.aiHuLeadInTimer);
+      this.aiHuLeadInTimer = null;
+    }
+    if (this.aiHuLeadInCapTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.aiHuLeadInCapTimer);
+      this.aiHuLeadInCapTimer = null;
+    }
+    if (this.aiHuLeadInUnsub) {
+      this.aiHuLeadInUnsub();
+      this.aiHuLeadInUnsub = null;
     }
     this.aiHuCuePending = false;
   }
@@ -137,6 +158,7 @@ class AudioManager {
 
   public updateSettings(partial: Partial<AudioSettings>): AudioSettings {
     this.settings = { ...this.settings, ...partial };
+    if (!this.settings.sfxEnabled || this.settings.sfxVolume <= 0.01) this.stopDiceRoll();
     saveAudioSettings(this.settings);
     return this.getSettings();
   }
@@ -161,11 +183,14 @@ class AudioManager {
     );
   }
 
-  public playDiceRoll(): void {
-    if (!this.settings.sfxEnabled) return;
-    this.runWithAudio((ctx) =>
-      this.sfx.playDiceRoll(ctx, this.settings.sfxVolume)
-    );
+  public playDiceRoll(speed: PlaySpeedKey, progress: number): void {
+    if (!this.settings.sfxEnabled || this.settings.sfxVolume <= 0.01) return;
+    const ctx = this.ensureContext();
+    if (ctx) void this.sfx.playDiceRoll(ctx, this.settings.sfxVolume, speed, progress);
+  }
+
+  public stopDiceRoll(): void {
+    this.sfx.stopDiceRoll();
   }
 
   public playTileSort(): void {
@@ -173,11 +198,6 @@ class AudioManager {
     this.runWithAudio((ctx) =>
       this.sfx.playDealShuffle(ctx, this.settings.sfxVolume)
     );
-  }
-
-  public playDealShuffle(): void {
-    // 兼容未改动的开局调用点（useMahjongController），开局直接播真实摇骰子音效
-    this.playDiceRoll();
   }
 
   public playTileDraw(): void {
@@ -192,6 +212,10 @@ class AudioManager {
     isTingDiscard: boolean,
     seat: SeatIndex = 0
   ): void {
+    if (seat === 0) {
+      this.lastHumanDiscardAt =
+        typeof performance !== 'undefined' ? performance.now() : Date.now();
+    }
     if (this.settings.sfxEnabled) {
       this.runWithAudio((ctx) => {
         if (isTingDiscard) {
@@ -279,7 +303,7 @@ class AudioManager {
       return;
     }
 
-    // AI 胡牌：先说完「胡了/自摸」，停顿 1 秒后再通知音效/特效/3D 推牌亮牌
+    // AI 胡牌：若玩家刚出牌尚未报完，先留出自然衔接，再喊「胡了/自摸」，停顿 0.5 秒后触发特效/推牌
     this.aiHuCuePending = true;
     const token = ++this.aiHuCueToken;
     const scheduleEffectAfterVoice = () => {
@@ -298,22 +322,77 @@ class AudioManager {
         }
       };
       if (typeof window !== 'undefined') {
-        this.aiHuCueTimer = window.setTimeout(fireCue, 1000);
+        this.aiHuCueTimer = window.setTimeout(fireCue, AI_HU_POST_VOICE_GAP_MS);
       } else {
         fireCue();
       }
     };
 
-    if (this.settings.voiceEnabled) {
-      this.voice.playAction(
-        this.ensureContext(),
-        voiceKey,
-        this.settings.voiceVolume,
-        seat,
-        scheduleEffectAfterVoice
+    let voiceStarted = false;
+    const startAiHuVoice = () => {
+      if (voiceStarted || token !== this.aiHuCueToken) return;
+      voiceStarted = true;
+      if (this.aiHuLeadInTimer !== null && typeof window !== 'undefined') {
+        window.clearTimeout(this.aiHuLeadInTimer);
+        this.aiHuLeadInTimer = null;
+      }
+      if (this.aiHuLeadInCapTimer !== null && typeof window !== 'undefined') {
+        window.clearTimeout(this.aiHuLeadInCapTimer);
+        this.aiHuLeadInCapTimer = null;
+      }
+      if (this.aiHuLeadInUnsub) {
+        this.aiHuLeadInUnsub();
+        this.aiHuLeadInUnsub = null;
+      }
+      if (this.settings.voiceEnabled) {
+        this.voice.playAction(
+          this.ensureContext(),
+          voiceKey,
+          this.settings.voiceVolume,
+          seat,
+          scheduleEffectAfterVoice
+        );
+      } else {
+        scheduleEffectAfterVoice();
+      }
+    };
+
+    const nowMs =
+      typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const elapsed =
+      this.lastHumanDiscardAt > 0 ? nowMs - this.lastHumanDiscardAt : Infinity;
+    const minWaitMs =
+      elapsed < HUMAN_DISCARD_MIN_LEAD_MS
+        ? HUMAN_DISCARD_MIN_LEAD_MS - elapsed
+        : 0;
+    const humanSpeaking =
+      this.settings.voiceEnabled && this.voice.isSeatPlaying(0);
+
+    if (typeof window !== 'undefined' && (humanSpeaking || minWaitMs > 0)) {
+      this.aiHuLeadInCapTimer = window.setTimeout(
+        startAiHuVoice,
+        HUMAN_DISCARD_MAX_WAIT_MS
       );
+      if (humanSpeaking) {
+        this.aiHuLeadInUnsub = this.voice.onCurrentVoiceEnd(() => {
+          if (token !== this.aiHuCueToken || voiceStarted) return;
+          const now2 =
+            typeof performance !== 'undefined' ? performance.now() : Date.now();
+          const remMin =
+            this.lastHumanDiscardAt > 0
+              ? Math.max(
+                  0,
+                  HUMAN_DISCARD_MIN_LEAD_MS - (now2 - this.lastHumanDiscardAt)
+                )
+              : 0;
+          const wait = Math.max(HUMAN_VOICE_BREATH_MS, remMin);
+          this.aiHuLeadInTimer = window.setTimeout(startAiHuVoice, wait);
+        });
+      } else {
+        this.aiHuLeadInTimer = window.setTimeout(startAiHuVoice, minWaitMs);
+      }
     } else {
-      scheduleEffectAfterVoice();
+      startAiHuVoice();
     }
   }
 

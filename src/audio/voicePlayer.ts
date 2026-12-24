@@ -39,6 +39,7 @@ interface PlayNowOptions {
   requestedAt?: number;
   maxDelayMs?: number;
   onEnded?: () => void;
+  seat?: SeatIndex;
 }
 
 /**
@@ -118,6 +119,8 @@ export class MahjongVoicePlayer {
   private activeHtmlAudio: HTMLAudioElement | null = null;
   private isPlaying = false;
   private isLoadingVoice = false;
+  private activeSeat: SeatIndex | null = null;
+  private voiceEndListeners = new Set<() => void>();
   private pendingTile: PendingTileVoice | null = null;
   private pendingTimer: number | null = null;
   private preloaded = false;
@@ -125,6 +128,30 @@ export class MahjongVoicePlayer {
 
   private get isBusy(): boolean {
     return this.isPlaying || this.isLoadingVoice;
+  }
+
+  public isSeatPlaying(seat: SeatIndex): boolean {
+    return this.isBusy && this.activeSeat === seat;
+  }
+
+  public onCurrentVoiceEnd(listener: () => void): () => void {
+    if (!this.isBusy) {
+      listener();
+      return () => {};
+    }
+    this.voiceEndListeners.add(listener);
+    return () => {
+      this.voiceEndListeners.delete(listener);
+    };
+  }
+
+  private notifyVoiceEnd(): void {
+    if (this.voiceEndListeners.size === 0) return;
+    const snapshot = Array.from(this.voiceEndListeners);
+    this.voiceEndListeners.clear();
+    for (const fn of snapshot) {
+      fn();
+    }
   }
 
   private getUrl(key: string): string {
@@ -251,6 +278,7 @@ export class MahjongVoicePlayer {
       this.activeHtmlAudio = null;
     }
     this.isPlaying = false;
+    this.activeSeat = null;
   }
 
   private schedulePendingIfFresh(ctx: AudioContext): void {
@@ -308,6 +336,7 @@ export class MahjongVoicePlayer {
 
     const seq = ++this.playSeq;
     const requestedAt = options?.requestedAt ?? performance.now();
+    this.activeSeat = options?.seat ?? null;
 
     if (ctx) {
       this.isLoadingVoice = true;
@@ -337,6 +366,8 @@ export class MahjongVoicePlayer {
         options?.maxDelayMs !== undefined &&
         performance.now() - requestedAt > options.maxDelayMs
       ) {
+        this.activeSeat = null;
+        this.notifyVoiceEnd();
         if (!this.isBusy) {
           this.schedulePendingIfFresh(ctx);
         }
@@ -346,6 +377,7 @@ export class MahjongVoicePlayer {
 
       if (buffer) {
         this.stopCurrent(ctx, 15);
+        this.activeSeat = options?.seat ?? null;
         const src = ctx.createBufferSource();
         src.buffer = buffer;
         const gain = ctx.createGain();
@@ -360,6 +392,8 @@ export class MahjongVoicePlayer {
             this.activeSource = null;
             this.activeGain = null;
             this.isPlaying = false;
+            this.activeSeat = null;
+            this.notifyVoiceEnd();
             this.schedulePendingIfFresh(ctx);
           }
           fireEnded();
@@ -376,6 +410,7 @@ export class MahjongVoicePlayer {
 
     try {
       this.stopCurrent(ctx, 15);
+      this.activeSeat = options?.seat ?? null;
       const audio = new Audio(this.getUrl(key));
       audio.volume = Math.min(1, volume);
       this.activeHtmlAudio = audio;
@@ -384,6 +419,8 @@ export class MahjongVoicePlayer {
         if (this.activeHtmlAudio === audio) {
           this.activeHtmlAudio = null;
           this.isPlaying = false;
+          this.activeSeat = null;
+          this.notifyVoiceEnd();
           if (ctx) this.schedulePendingIfFresh(ctx);
         }
         fireEnded();
@@ -392,12 +429,18 @@ export class MahjongVoicePlayer {
         if (this.activeHtmlAudio === audio) {
           this.activeHtmlAudio = null;
           this.isPlaying = false;
+          this.activeSeat = null;
+          this.notifyVoiceEnd();
         }
         fireEnded();
       };
       await audio.play();
     } catch {
-      this.isPlaying = false;
+      if (seq === this.playSeq) {
+        this.isPlaying = false;
+        this.activeSeat = null;
+        this.notifyVoiceEnd();
+      }
       fireEnded();
     }
   }
@@ -433,6 +476,7 @@ export class MahjongVoicePlayer {
     void this.playNow(ctx, key, volume, {
       requestedAt: performance.now(),
       maxDelayMs: MAX_TILE_VOICE_DELAY_MS,
+      seat,
     });
   }
 
@@ -449,6 +493,6 @@ export class MahjongVoicePlayer {
     }
     this.clearPending();
     const key = action === 'draw' ? 'act_draw' : `s${seat}/act_${action}`;
-    void this.playNow(ctx, key, volume, { onEnded });
+    void this.playNow(ctx, key, volume, { onEnded, seat });
   }
 }

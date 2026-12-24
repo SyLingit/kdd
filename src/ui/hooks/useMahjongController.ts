@@ -8,6 +8,7 @@ import {
   getLegalTurnActions,
   getRemainingTileCountsForSeat,
   getTileName,
+  normalizeAiDifficulty,
   startNextRound,
   submitClaimDecision,
   tileKindOf,
@@ -16,7 +17,6 @@ import type {
   ClaimDecision,
   GameState,
   LegalTurnActions,
-  MatchRulesConfig,
   PatternKey,
   SeatIndex,
   TileId,
@@ -53,6 +53,7 @@ import {
 } from '../../storage/persistence.ts';
 import type { EffectKind, TableEffectEvent } from '../components/EffectOverlay.tsx';
 import type { FloatingScoreDelta } from '../components/PlayerSeat.tsx';
+import { opponentAi } from '../constants/opponentAi.ts';
 import {
   PATTERN_LABELS,
   SEAT_PROFILES,
@@ -334,10 +335,12 @@ export function useMahjongController() {
   const saveMatchPrefs = useCallback((next: MatchPreferences) => {
     const normalized: MatchPreferences = {
       targetCircles: next.targetCircles,
+      aiDifficulty: normalizeAiDifficulty(next.aiDifficulty),
       rules: normalizeRulesConfig(next.rules),
     };
     setMatchPrefs(normalized);
     saveMatchPreferences(normalized);
+    return normalized;
   }, []);
 
   const completeDealing = useCallback(() => {
@@ -379,15 +382,9 @@ export function useMahjongController() {
   );
 
   const startMatch = useCallback(
-    (
-      targetCircles: 1 | 2 | 4 | null,
-      rulesOverride?: Partial<MatchRulesConfig>
-    ) => {
+    (preferences: MatchPreferences) => {
       audioManager.playUiClick();
-      const nextRules = normalizeRulesConfig(rulesOverride ?? matchPrefs.rules);
-      const nextPrefs: MatchPreferences = { targetCircles, rules: nextRules };
-      setMatchPrefs(nextPrefs);
-      saveMatchPreferences(nextPrefs);
+      const nextPrefs = saveMatchPrefs(preferences);
 
       clearSavedMatch();
       setSavedMatch(null);
@@ -396,10 +393,9 @@ export function useMahjongController() {
       setPlayerLedger(latestLedger);
 
       const fresh = createMatch({
-        targetCircles,
+        ...nextPrefs,
         humanSeat: 0,
         autoStepTing: false,
-        rules: nextRules,
         initialScores: [...latestLedger.balances] as [
           number,
           number,
@@ -418,7 +414,7 @@ export function useMahjongController() {
       setGameState(fresh);
       showToast(`开局！${SEAT_PROFILES[fresh.dealerSeat].name} 坐庄`);
     },
-    [matchPrefs.rules, showToast, launchRoundDeal]
+    [saveMatchPrefs, showToast, launchRoundDeal]
   );
 
   const resumeSavedMatch = useCallback(() => {
@@ -499,10 +495,8 @@ export function useMahjongController() {
     };
     prevSnapshotRef.current = currentSnap;
 
-    if (!prev || gameState.roundNumber !== prev.roundNumber) {
-      audioManager.playDealShuffle();
-      return;
-    }
+    // 掷骰声随 3D 动画触发，恢复存档时不重放。
+    if (!prev || gameState.roundNumber !== prev.roundNumber) return;
 
     // 1. 积分事件（杠牌 / 胡牌）
     let handledActionAudio = false;
@@ -793,7 +787,7 @@ export function useMahjongController() {
           }
           const next = cloneState(prev);
           const seat = next.currentTurnSeat;
-          const action = chooseAiTurnAction(next, seat);
+          const action = chooseAiTurnAction(next, seat, opponentAi(next));
           const actorName = SEAT_PROFILES[seat].name;
           if (action.type === 'discard') {
             const tileName = getTileName(tileKindOf(action.tileId));
@@ -841,7 +835,7 @@ export function useMahjongController() {
             const claimKind = p.kind;
             for (const s of p.eligibleSeats) {
               if (!next.players[s]!.isHuman && p.decisions[s] === undefined) {
-                const dec = chooseAiClaimAction(next, s);
+                const dec = chooseAiClaimAction(next, s, opponentAi(next));
                 submitClaimDecision(next, s, dec);
                 if (next.phase !== 'awaiting_claim') {
                   if (dec.type === 'hu' && next.roundResult?.winnerSeat === s) {
@@ -884,7 +878,7 @@ export function useMahjongController() {
             const p = next.pendingRobKong!;
             for (const s of p.eligibleSeats) {
               if (!next.players[s]!.isHuman && p.decisions[s] === undefined) {
-                submitClaimDecision(next, s, { type: 'hu' });
+                submitClaimDecision(next, s, chooseAiClaimAction(next, s, opponentAi(next)));
                 if (next.phase !== 'awaiting_rob_kong') {
                   if (next.roundResult?.winnerSeat === s) {
                     showToast(`${SEAT_PROFILES[s].name} 抢杠胡！`);

@@ -1,4 +1,5 @@
 Sources:
+- dice_roll_{0,1,2}_{fast,normal,slow}.wav: Original sound effects generated for this project using OpenAI Sound. Three edited mixes of a small motor, resin dice rattling in a tray, and two settling impacts. Each speed has its own cut. The earlier dice_roll.wav is retained separately and is not sampled in these mixes.
 - Real mahjong tile discard sample (dahai11.wav) and gong resonance (nc43994.wav) derived from kobalab/Majiang (https://github.com/kobalab/Majiang), MIT License (Copyright (c) 2017 Satoshi Kobayashi).
 - Plucked pentatonic chime flourishes generated offline via Karplus-Strong physical string modeling for hu / ting / draw_round accents.
 - Real dice rolling sound effect (dice_roll.wav) layered from Freesound #626203 ("dice in a glass bowl.wav" by digital.arts.MA, https://freesound.org/s/626203/, CC0 1.0) and Springin' Sound Stock ("中くらいダブルダイス1", https://www.springin.org/sound-stock/subcategory/dice/, royalty-free commercial use, no attribution required).

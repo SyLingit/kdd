@@ -1,3 +1,15 @@
+import type { PlaySpeedKey } from '../scene3d/SceneAnimationDirector.ts';
+
+const DICE_VARIANTS = [0, 1, 2] as const;
+type DiceVariant = typeof DICE_VARIANTS[number];
+type DiceKey = `dice_roll_${DiceVariant}_${PlaySpeedKey}`;
+interface DiceRoll {
+  variant: DiceVariant;
+  source?: AudioBufferSourceNode;
+  gain?: GainNode;
+}
+const DICE_SPEEDS: PlaySpeedKey[] = ['normal', 'fast', 'slow'];
+
 export type SfxKey =
   | 'discard_0'
   | 'discard_1'
@@ -5,7 +17,7 @@ export type SfxKey =
   | 'select'
   | 'draw'
   | 'deal'
-  | 'dice_roll'
+  | DiceKey
   | 'pong'
   | 'kong'
   | 'ting'
@@ -20,7 +32,7 @@ const ALL_SFX_KEYS: readonly SfxKey[] = [
   'select',
   'draw',
   'deal',
-  'dice_roll',
+  ...DICE_SPEEDS.flatMap(speed => DICE_VARIANTS.map((id): DiceKey => `dice_roll_${id}_${speed}`)),
   'pong',
   'kong',
   'ting',
@@ -39,6 +51,9 @@ export class MahjongSfxPlayer {
   private loadingMap = new Map<SfxKey, Promise<AudioBuffer | null>>();
   private preloaded = false;
   private noiseFallback: AudioBuffer | null = null;
+  private diceBag: DiceVariant[] = [];
+  private lastDice: DiceVariant | null = null;
+  private roll: DiceRoll | null = null;
 
   private getUrl(key: SfxKey): string {
     return `${import.meta.env.BASE_URL}audio/sfx/${key}.wav`;
@@ -170,8 +185,50 @@ export class MahjongSfxPlayer {
     this.playKey(ctx, 'deal', volume, { gainScale: 0.95 });
   }
 
-  public playDiceRoll(ctx: AudioContext, volume: number): void {
-    this.playKey(ctx, 'dice_roll', volume, { rateJitter: 0.03, gainScale: 0.8 });
+  private nextDiceVariant(): DiceVariant {
+    if (!this.diceBag.length) this.diceBag = [...DICE_VARIANTS];
+    const choices = this.diceBag.filter(id => id !== this.lastDice);
+    const id = choices[Math.floor(Math.random() * choices.length)]!;
+    this.diceBag.splice(this.diceBag.indexOf(id), 1);
+    this.lastDice = id;
+    return id;
+  }
+
+  public stopDiceRoll(): void {
+    const active = this.roll;
+    this.roll = null; // 同时取消尚在解码的旧音效。
+    if (!active?.source || !active.gain) return;
+    const now = active.source.context.currentTime;
+    active.gain.gain.cancelScheduledValues(now);
+    active.gain.gain.setTargetAtTime(0, now, 0.002);
+    active.source.stop(now + 0.01);
+  }
+
+  // 三档分别剪辑，保留落骰的音高。中途切速沿用同一套，从画面所在进度接上。
+  public async playDiceRoll(
+    ctx: AudioContext, volume: number, speed: PlaySpeedKey, progress: number
+  ): Promise<void> {
+    const variant = this.roll?.variant ?? this.nextDiceVariant();
+    this.stopDiceRoll();
+    const roll: DiceRoll = { variant };
+    this.roll = roll;
+    const at = performance.now();
+    const key: DiceKey = `dice_roll_${variant}_${speed}`;
+    if (ctx.state !== 'running') await ctx.resume().catch(() => {});
+    const buffer = this.bufferCache.get(key) ?? await this.loadBuffer(ctx, key);
+    if (!buffer || this.roll !== roll || ctx.state !== 'running') return;
+    const offset = buffer.duration * progress + (performance.now() - at) / 1000;
+    if (offset >= buffer.duration) return;
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    source.buffer = buffer;
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    gain.gain.setValueAtTime(0, ctx.currentTime);
+    gain.gain.linearRampToValueAtTime(volume * 0.8, ctx.currentTime + 0.004);
+    roll.source = source;
+    roll.gain = gain;
+    source.start(0, offset);
   }
 
   public playTingSlam(ctx: AudioContext, volume: number): void {

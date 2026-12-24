@@ -1,3 +1,4 @@
+import { calculateAdditiveBonusPoints } from './scoring.ts';
 import {
   THIRTEEN_ORPHAN_KINDS,
   TOTAL_TILE_KINDS,
@@ -7,6 +8,7 @@ import {
   getTileSuitIndex,
 } from './tiles.ts';
 import type {
+  MatchRulesConfig,
   Meld,
   MeldType,
   PatternKey,
@@ -237,13 +239,14 @@ export function isStructuralWin(
 }
 
 /**
- * 在满足结构成胡且通过扣点门槛的前提下，计算最高倍率牌型组合
+ * 按本房总倍数或总加点选择胡法。同分沿用候选顺序，缺省沿用翻倍制。
  */
 export function evaluateWin(
   counts14: readonly number[],
   melds: readonly Meld[],
   winTile: TileKind,
-  isSelfDraw: boolean
+  isSelfDraw: boolean,
+  rules?: Pick<MatchRulesConfig, 'scoringMode' | 'additiveBonuses'>
 ): WinEvaluation | null {
   const allowedByPoints = isSelfDraw
     ? canWinBySelfDraw(winTile)
@@ -293,12 +296,11 @@ export function evaluateWin(
 
   if (candidates.length === 0) return null;
 
-  let best = candidates[0]!;
-  for (let i = 1; i < candidates.length; i++) {
-    if (candidates[i]!.multiplier > best.multiplier) {
-      best = candidates[i]!;
-    }
-  }
+  const value = (candidate: (typeof candidates)[number]) =>
+    rules?.scoringMode === 'additive'
+      ? calculateAdditiveBonusPoints(candidate.patterns, rules.additiveBonuses)
+      : candidate.multiplier;
+  const best = candidates.reduce((a, b) => value(b) > value(a) ? b : a);
 
   return {
     patterns: best.patterns,

@@ -85,7 +85,7 @@ export function TableScreen({ controller }: TableScreenProps) {
     setShowTingWaits(false);
   }, [gameState?.roundNumber, gameState?.players[0]?.isTing]);
 
-  // 终局演出由 3D 导演精准回调触发弹出结算，保留 3600ms 切后台兜底定时器防卡死
+  // 终局演出由 3D 导演精准回调触发弹出结算，保留 6500ms 切后台兜底定时器防卡死
   useEffect(() => {
     if (!gameState) return;
     if (gameState.phase !== 'round_over' && gameState.phase !== 'match_over') {
@@ -96,17 +96,39 @@ export function TableScreen({ controller }: TableScreenProps) {
       return;
     }
     const roundNum = gameState.roundNumber;
-    const hintTimer = window.setTimeout(() => {
-      setShowSkipHint(true);
-    }, 450);
+    const isAiHu =
+      gameState.roundResult?.outcome === 'hu' &&
+      gameState.roundResult.winnerSeat !== null &&
+      gameState.roundResult.winnerSeat !== 0;
+    let hintTimer: number | null = null;
+    let hintFallbackTimer: number | null = null;
+    let unsubCue: (() => void) | null = null;
+    if (isAiHu) {
+      unsubCue = audioManager.subscribeAiHuRevealCue(() => {
+        if (hintTimer === null) {
+          hintTimer = window.setTimeout(() => {
+            setShowSkipHint(true);
+          }, 600);
+        }
+      });
+      hintFallbackTimer = window.setTimeout(() => {
+        setShowSkipHint(true);
+      }, 3800);
+    } else {
+      hintTimer = window.setTimeout(() => {
+        setShowSkipHint(true);
+      }, 600);
+    }
     const safetyTimer = window.setTimeout(() => {
       setHuFreezeVignette(false);
       setShowSkipHint(false);
       setReadyResultRound(roundNum);
-    }, 3600);
+    }, 6500);
     return () => {
-      window.clearTimeout(hintTimer);
+      if (hintTimer !== null) window.clearTimeout(hintTimer);
+      if (hintFallbackTimer !== null) window.clearTimeout(hintFallbackTimer);
       window.clearTimeout(safetyTimer);
+      unsubCue?.();
     };
   }, [gameState?.phase, gameState?.roundNumber]);
 
@@ -193,8 +215,8 @@ export function TableScreen({ controller }: TableScreenProps) {
         }}
       />
 
-      {/* 终局推牌演出期间：轻点任意处立即跳过直达结算 */}
-      {isRoundEnded && !isResultModalReady && (
+      {/* 终局推牌演出期间：特效展示稳定后再开放轻点跳过，避免出牌余触误吞特效 */}
+      {isRoundEnded && !isResultModalReady && showSkipHint && (
         <button
           type="button"
           aria-label="跳过亮牌动画"
@@ -206,11 +228,9 @@ export function TableScreen({ controller }: TableScreenProps) {
           }}
           className="fixed inset-0 z-30 bg-transparent cursor-pointer"
         >
-          {showSkipHint && (
-            <span className="fixed bottom-4 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-[#20160b]/65 border border-[#e6c47a]/45 text-[11px] font-bold text-[#fef3c7] tracking-wide pointer-events-none">
-              轻点任意处跳过
-            </span>
-          )}
+          <span className="fixed bottom-4 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-[#20160b]/65 border border-[#e6c47a]/45 text-[11px] font-bold text-[#fef3c7] tracking-wide pointer-events-none">
+            轻点任意处跳过
+          </span>
         </button>
       )}
 
@@ -607,7 +627,7 @@ export function TableScreen({ controller }: TableScreenProps) {
           gameState={gameState}
           onPlayAgain={() => {
             setShowSummary(false);
-            startMatch(gameState.config.targetCircles, gameState.config.rules);
+            startMatch(gameState.config);
           }}
           onBackToLobby={() => {
             setShowSummary(false);
