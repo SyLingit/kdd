@@ -171,7 +171,7 @@ export class MahjongSfxPlayer {
   }
 
   public playDiceRoll(ctx: AudioContext, volume: number): void {
-    this.playKey(ctx, 'dice_roll', volume, { rateJitter: 0.03, gainScale: 1.0 });
+    this.playKey(ctx, 'dice_roll', volume, { rateJitter: 0.03, gainScale: 0.8 });
   }
 
   public playTingSlam(ctx: AudioContext, volume: number): void {
